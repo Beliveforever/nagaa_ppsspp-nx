@@ -16,9 +16,9 @@ constexpr uint32_t Color(uint8_t r, uint8_t g, uint8_t b, uint8_t a = 255) {
 constexpr uint32_t TEXT = Color(235, 248, 255);
 constexpr uint32_t DIM = Color(143, 192, 216);
 constexpr uint32_t VALUE = Color(194, 239, 255);
-constexpr uint32_t ACCENT = Color(61, 183, 235);
-constexpr uint32_t PANEL = Color(16, 23, 39, 235);
-constexpr uint32_t FOCUS = Color(28, 69, 92);
+constexpr uint32_t ACCENT = Color(108, 221, 245);
+constexpr uint32_t PANEL = Color(26, 39, 61, 238);
+constexpr uint32_t FOCUS = Color(43, 91, 121);
 constexpr uint32_t GOOD = Color(120, 220, 120);
 constexpr uint32_t WARNING = Color(235, 125, 115);
 

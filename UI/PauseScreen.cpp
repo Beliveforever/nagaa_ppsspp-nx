@@ -629,9 +629,41 @@ void GamePauseScreen::CreateViews() {
 	auto di = GetI18NCategory(I18NCat::DIALOG);
 	auto co = GetI18NCategory(I18NCat::CONTROLS);
 
+#ifdef WOPLAY_SWITCH_MODULE
+	if (!showNativeTools_) {
+		auto *home = new LinearLayout(ORIENT_VERTICAL);
+		root_ = home;
+		home->SetBG(UI::Drawable(0xff211914));
+		home->SetPadding(Margins(28, 16, 28, 16));
+		home->SetSpacing(12);
+		const auto game = g_gameInfoCache->GetInfo(nullptr, gamePath_, GameInfoFlags::PARAM_SFO);
+		home->Add(new TextView(game->GetTitle() + "    PSP"));
+		home->Add(new Spacer(new LinearLayoutParams(FILL_PARENT, 0, 1.0f)));
+		auto *cards = home->Add(new LinearLayout(ORIENT_HORIZONTAL));
+		cards->SetSpacing(10);
+		auto card = [&](std::string_view label, ImageID icon, float weight) {
+			return cards->Add(new Choice(label, icon, new LinearLayoutParams(0, 108, weight)));
+		};
+		auto *resume = card(pa->T("Resume"), ImageID("I_PLAY"), 1.5f);
+		resume->OnClick.Handle<UIScreen>(this, &UIScreen::OnBack);
+		home->SetDefaultFocusView(resume);
+		card("存档与核心工具", ImageID("I_SAVESTATE"), 1.0f)->OnClick.Add([this](UI::EventParams &) {
+			showNativeTools_ = true;
+			RecreateViews();
+		});
+		card(pa->T("Game Settings"), ImageID("I_GEAR"), 1.0f)->OnClick.Handle(this, &GamePauseScreen::OnGameSettings);
+		auto *bottom = home->Add(new LinearLayout(ORIENT_HORIZONTAL));
+		bottom->Add(new Spacer(new LinearLayoutParams(0, 1, 1.0f)));
+		bottom->Add(new Choice("退出游戏", new LinearLayoutParams(180, 48)))->OnClick.Handle(this, &GamePauseScreen::OnExit);
+		bottom->Add(new Spacer(new LinearLayoutParams(0, 1, 1.0f)));
+		home->Add(new Spacer(new LinearLayoutParams(FILL_PARENT, 0, 1.0f)));
+		return;
+	}
+#endif
 #if defined(PPSSPP_SWITCH_SDL_LAUNCHER)
 	auto *frame = new LinearLayout(ORIENT_VERTICAL);
-	frame->SetSpacing(12);
+	frame->SetSpacing(16);
+	frame->SetBG(UI::Drawable(SwitchUI::PANEL));
 	root_ = frame;
 	const auto info = g_gameInfoCache->GetInfo(nullptr, gamePath_, GameInfoFlags::PARAM_SFO);
 	frame->Add(SwitchUI::Header(gamePath_, info->GetTitle(), GPUBackendToString((GPUBackend)g_Config.iGPUBackend), true,
@@ -1158,13 +1190,18 @@ void ConfirmAndStopGame(ScreenManager *screenManager) {
 
 void GamePauseScreen::OnExit(UI::EventParams &e) {
 	std::string confirmExitMessage = GetConfirmExitMessage();
+#ifdef WOPLAY_SWITCH_MODULE
+	const bool exitEmulator = true;
+#else
+	const bool exitEmulator = g_Config.bPauseMenuExitsEmulator;
+#endif
 
 	if (!confirmExitMessage.empty()) {
 		auto di = GetI18NCategory(I18NCat::DIALOG);
 		std::string_view title = di->T("Are you sure you want to exit?");
-		screenManager()->push(new UI::MessagePopupScreen(title, confirmExitMessage, di->T("Exit"), di->T("Cancel"), [this](bool result) {
+		screenManager()->push(new UI::MessagePopupScreen(title, confirmExitMessage, di->T("Exit"), di->T("Cancel"), [this, exitEmulator](bool result) {
 			if (result) {
-				if (g_Config.bPauseMenuExitsEmulator) {
+				if (exitEmulator) {
 					System_ExitApp();
 				} else {
 					FinishNextFrame(DR_OK);  // exit game
@@ -1172,7 +1209,7 @@ void GamePauseScreen::OnExit(UI::EventParams &e) {
 			}
 		}));
 	} else {
-		if (g_Config.bPauseMenuExitsEmulator) {
+		if (exitEmulator) {
 			System_ExitApp();
 		} else {
 			TriggerFinish(DR_OK);
