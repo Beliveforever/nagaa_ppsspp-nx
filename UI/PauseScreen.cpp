@@ -647,7 +647,7 @@ void GamePauseScreen::CreateViews() {
 		auto *resume = card(pa->T("Resume"), ImageID("I_PLAY"), 1.5f);
 		resume->OnClick.Handle<UIScreen>(this, &UIScreen::OnBack);
 		home->SetDefaultFocusView(resume);
-		card("存档与核心工具", ImageID("I_SAVESTATE"), 1.0f)->OnClick.Add([this](UI::EventParams &) {
+		card("存档与核心工具", ImageID("I_FOLDER_OPEN"), 1.0f)->OnClick.Add([this](UI::EventParams &) {
 			showNativeTools_ = true;
 			RecreateViews();
 		});
