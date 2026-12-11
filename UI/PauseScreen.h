@@ -92,6 +92,7 @@ private:
 
 	bool bootPending_ = false;
 #ifdef WOPLAY_SWITCH_MODULE
+	void ShowWoPlayStateSlots(bool saving);
 	bool showNativeTools_ = false;
 #endif
 
