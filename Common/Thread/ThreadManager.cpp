@@ -273,7 +273,9 @@ void ThreadManager::Init(int numRealCores, int numLogicalCoresPerCpu) {
 		Teardown();
 	}
 	
-#if PPSSPP_PLATFORM(SWITCH) && defined(__SWITCH2__)
+#if defined(WOPLAY_VULKAN_ONLY)
+	numComputeThreads_ = std::clamp(WoPlaySwitchCoreCount() - 1, 1, 2);
+#elif PPSSPP_PLATFORM(SWITCH) && defined(__SWITCH2__)
 	// The two cores ThreadUtil leaves to compute work on the Switch 2's six.
 	numComputeThreads_ = 2;
 #elif PPSSPP_PLATFORM(SWITCH)

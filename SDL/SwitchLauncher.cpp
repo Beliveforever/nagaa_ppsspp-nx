@@ -1638,6 +1638,9 @@ bool Launcher::Init() {
 	appearance_->Get("ShowTitles", &titles_);
 	appearance_->Get("ShowRegionFlags", &showRegions_);
 	appearance_->Get("CheckUpdatesAtBoot", &updateAtBoot_);
+#ifdef WOPLAY_SWITCH_MODULE
+	updateAtBoot_ = false;
+#endif
 	appearance_->Get("ShowBadges", &badges_);
 	appearance_->Get("Columns", &columns_);
 	appearance_->Get("Rows", &rows_);
@@ -3043,6 +3046,9 @@ int Launcher::Navigate(const SDL_Event &event) {
 }
 
 int Launcher::Rows(UiText rawtitleView, const std::function<std::vector<Row>()> &build, int initial, RowPage page) {
+#ifdef WOPLAY_SWITCH_MODULE
+	page.updateButton = false;
+#endif
 	const std::string_view titleView = rawtitleView;
 	const std::string title(titleView);
 	const bool hasPreview = page.preview || !page.imageUrl.empty();
@@ -4086,7 +4092,9 @@ void Launcher::Appearance() {
 				 {"Show region flags", showRegions_ ? "On" : "Off", [&](int) { showRegions_ = !showRegions_; }},
 				 {"Show game titles", titles_ ? "On" : "Off", [&](int) { titles_ = !titles_; }},
 				 {"Custom settings badges", badges_ ? "On" : "Off", [&](int) { badges_ = !badges_; }},
+#ifndef WOPLAY_SWITCH_MODULE
 				 {"Check updates at boot", updateAtBoot_ ? "On" : "Off", [&](int) { updateAtBoot_ = !updateAtBoot_; }},
+#endif
 				 {"Grid columns", StringFromInt(columns_), [&](int d) { columns_ = std::clamp(columns_ + (d ? d : 1), 3, 8); }},
 				 {"Grid rows", StringFromInt(rows_), [&](int d) { rows_ = std::clamp(rows_ + (d ? d : 1), 1, 3); }},
 				 {"SteamGridDB API key", g_Config.sSteamGridDBAPIKey.empty() ? "Not set" : "Configured",

@@ -55,11 +55,38 @@ void RegisterAttachDetach(AttachDetachFunc attach, AttachDetachFunc detach) {
 
 #if PPSSPP_PLATFORM(SWITCH)
 static uint32_t SwitchProcessCoreMask() {
+#ifdef WOPLAY_VULKAN_ONLY
+	static const uint32_t allowed = []() -> uint32_t {
+		uint64_t mask = 0;
+		const Handle own = envGetOwnProcessHandle();
+		if ((own && R_SUCCEEDED(svcGetInfo(&mask, InfoType_CoreMask, own, 0)) && mask) ||
+			(R_SUCCEEDED(svcGetInfo(&mask, InfoType_CoreMask, CUR_PROCESS_HANDLE, 0)) && mask)) {
+			return (uint32_t)mask;
+		}
+		// Some loaders expose the thread affinity SVCs without exposing the process mask.
+		// Let the kernel validate candidate masks before using them.
+		#if defined(__SWITCH2__)
+		const uint64_t widest = 0x3F;
+		#else
+		const uint64_t widest = 0x07;
+		#endif
+		for (uint64_t candidate = widest; candidate; --candidate) {
+			if (R_SUCCEEDED(svcSetThreadCoreMask(CUR_THREAD_HANDLE, -1, candidate)))
+				return (uint32_t)candidate;
+		}
+		s32 ideal;
+		if (R_SUCCEEDED(svcGetThreadCoreMask(&ideal, &mask, CUR_THREAD_HANDLE)) && mask)
+			return (uint32_t)mask;
+		return 1U << svcGetCurrentProcessorNumber();
+	}();
+	return allowed;
+#else
 	uint64_t coreMask = 0;
 	if (R_SUCCEEDED(svcGetInfo(&coreMask, InfoType_CoreMask, CUR_PROCESS_HANDLE, 0)) && coreMask) {
 		return (uint32_t)coreMask;
 	}
 	return 1;
+#endif
 }
 
 static int SwitchCoreAt(uint32_t mask, int index) {
@@ -86,7 +113,7 @@ static uint32_t SwitchThreeCoreMask(uint32_t processMask) {
 	return mask;
 }
 
-#if defined(__SWITCH2__)
+#if defined(__SWITCH2__) || defined(WOPLAY_VULKAN_ONLY)
 // The lowest priority the process may use: kaiHEN's host title refuses the Switch's 63.
 static int SwitchLowestPriority() {
 	static const int lowest = [] {
@@ -98,6 +125,20 @@ static int SwitchLowestPriority() {
 	return lowest;
 }
 #endif
+#endif
+
+#ifdef WOPLAY_VULKAN_ONLY
+int WoPlaySwitchCoreCount() {
+	return __builtin_popcount(SwitchProcessCoreMask());
+}
+
+void WoPlayLogThreadAffinity(const char *role) {
+	uint64_t mask = 0;
+	s32 ideal = -1;
+	const Result rc = svcGetThreadCoreMask(&ideal, &mask, CUR_THREAD_HANDLE);
+	INFO_LOG(Log::System, "Switch affinity %s: allowed=%#x mask=%#llx ideal=%d current=%d rc=%#x",
+		role, SwitchProcessCoreMask(), (unsigned long long)mask, ideal, svcGetCurrentProcessorNumber(), rc);
+}
 #endif
 
 void SetCurrentThreadAffinity(ThreadAffinityRole role) {
@@ -120,7 +161,11 @@ void SetCurrentThreadAffinity(ThreadAffinityRole role) {
 	const int renderCore = SwitchCoreAt(processMask, 1);
 	const int workerCore = SwitchCoreAt(processMask, 2);
 	const int shaderCore = workerCore, audioCore = workerCore;
+#ifdef WOPLAY_VULKAN_ONLY
+	const uint32_t workerMask = (1U << renderCore) | (1U << workerCore);
+#else
 	const uint32_t workerMask = 1U << workerCore;
+#endif
 #endif
 
 	int idealCore = -1;
@@ -180,7 +225,7 @@ void SetCurrentThreadAffinity(ThreadAffinityRole role) {
 		return;
 	}
 	if (priority >= 0) {
-#if defined(__SWITCH2__)
+#if defined(__SWITCH2__) || defined(WOPLAY_VULKAN_ONLY)
 		priority = priority > SwitchLowestPriority() ? SwitchLowestPriority() : priority;
 #endif
 		svcSetThreadPriority(CUR_THREAD_HANDLE, priority);

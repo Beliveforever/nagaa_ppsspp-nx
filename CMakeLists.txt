@@ -471,10 +471,27 @@ include_directories(ext/glslang)
 # Anyway, glew will be going away anyway.
 include_directories(ext/glew)
 
+option(WOPLAY_SWITCH_MODULE "Build the WoPlay Switch core" OFF)
+if(WOPLAY_SWITCH_MODULE)
+	if(NOT USE_LIBNX OR PPSSPP_SWITCH2 OR LIBRETRO)
+		message(FATAL_ERROR "WoPlay Vulkan-only requires the standalone Switch target")
+	endif()
+	set(NO_OPENGL ON)
+	add_compile_definitions(WOPLAY_VULKAN_ONLY)
+endif()
+
 if(USE_LIBNX)
-	find_package(OpenGL CONFIG REQUIRED)
 	find_package(Vulkan CONFIG REQUIRED)
-	set(OPENGL_LIBRARIES OpenGL::GL)
+	if(WOPLAY_SWITCH_MODULE)
+		# The existing SDL3 Switch platform library still has EGL entry points.
+		# Resolve those from the same Mesa SDK as Vulkan.
+		set(OPENGL_SWITCH_VULKAN_LIBRARY "${Vulkan_LIBRARY}")
+		find_package(OpenGL CONFIG REQUIRED)
+		set(OPENGL_LIBRARIES OpenGL::EGL)
+	else()
+		find_package(OpenGL CONFIG REQUIRED)
+		set(OPENGL_LIBRARIES OpenGL::GL)
+	endif()
 elseif(OPENXR AND NOT ARMV7_DEVICE)
 	set(OPENGL_LIBRARIES GLESv3 EGL)
 elseif(NOT OPENGL_LIBRARIES AND USING_GLES2)
@@ -1183,8 +1200,15 @@ else()
 		SDL/SDLJoystick.cpp
 		SDL/SDLMain.cpp
 		SDL/SDLUtil.cpp
-		SDL/SDLGLGraphicsContext.cpp
 	)
+	if(NOT WOPLAY_SWITCH_MODULE)
+		list(APPEND targetExtra SDL/SDLGLGraphicsContext.cpp)
+	else()
+		list(APPEND targetExtra UI/WoPlayPauseScreen.cpp UI/WoPlayPauseScreen.h)
+		get_target_property(woplay_sdl_deps SDL3::SDL3-static INTERFACE_LINK_LIBRARIES)
+		list(REMOVE_ITEM woplay_sdl_deps "$<LINK_ONLY:EGL>" "$<LINK_ONLY:glapi>" "$<LINK_ONLY:drm_nouveau>")
+		set_property(TARGET SDL3::SDL3-static PROPERTY INTERFACE_LINK_LIBRARIES "${woplay_sdl_deps}")
+	endif()
 	if(USE_LIBNX)
 		list(APPEND targetExtra
 			Common/File/SwitchStorage.h
@@ -1777,6 +1801,16 @@ if(NOT ANDROID)
 	file(INSTALL ${NativeAssets} DESTINATION assets)
 	file(INSTALL ${UIImages} DESTINATION assets/ui_images)
 	file(INSTALL assets/flash0 DESTINATION assets)
+endif()
+
+if(WOPLAY_SWITCH_MODULE)
+    set(woplay_native "${CMAKE_SOURCE_DIR}/../GBAStationEX/tools/cores/native")
+    include("${woplay_native}/switch_session.cmake")
+    foreach(target Core ppsspp_ui ${TargetBin})
+        target_compile_definitions(${target} PRIVATE WOPLAY_SWITCH_MODULE)
+        target_include_directories(${target} PRIVATE "${woplay_native}")
+    endforeach()
+    woplay_link_switch_session(${TargetBin})
 endif()
 
 if(USE_LIBNX)

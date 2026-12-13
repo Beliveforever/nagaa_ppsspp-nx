@@ -1,3 +1,6 @@
+#ifdef WOPLAY_SWITCH_MODULE
+#include "native_game.h"
+#endif
 // Copyright (C) 2012 PPSSPP Project
 
 // This program is free software: you can redistribute it and/or modify
@@ -103,6 +106,9 @@ static FileLoader *g_loadedFile;
 // For background loading thread.
 static std::mutex loadingLock;
 static std::thread g_loadingThread;
+#ifdef WOPLAY_VULKAN_ONLY
+static double g_bootStarted;
+#endif
 
 bool g_coreCollectDebugStats = false;
 static int g_coreCollectDebugStatsCounter = 0;
@@ -875,6 +881,9 @@ bool PSP_InitStart(const CoreParameter &coreParam) {
 	std::string *errorString = &g_CoreParameter.errorString;
 
 	INFO_LOG(Log::Loader, "Starting loader thread...");
+#ifdef WOPLAY_VULKAN_ONLY
+	g_bootStarted = time_now_d();
+#endif
 
 	_assert_msg_(!g_loadingThread.joinable(), "%s", coreParam.fileToStart.c_str());
 
@@ -955,6 +964,9 @@ bool PSP_InitStart(const CoreParameter &coreParam) {
 			return;
 		}
 
+#ifdef WOPLAY_VULKAN_ONLY
+		INFO_LOG(Log::Boot, "PSP ISO and CPU loaded in %.1f ms (CPU core=%d).", (time_now_d() - g_bootStarted) * 1000.0, (int)g_CoreParameter.cpuCore);
+#endif
 		// The GPU is created by PSP_InitUpdate, on the thread that owns the graphics device.
 		g_loaderDone = true;
 	});
@@ -990,7 +1002,13 @@ BootState PSP_InitUpdate(std::string *error_string) {
 
 	g_bootState = BootState::Complete;
 	Core_NotifyLifecycle(CoreLifecycle::START_COMPLETE);
-	return BootState::Complete;
+#ifdef WOPLAY_VULKAN_ONLY
+	INFO_LOG(Log::Boot, "PSP boot complete in %.1f ms.", (time_now_d() - g_bootStarted) * 1000.0);
+#endif
+#ifdef WOPLAY_SWITCH_MODULE
+	wo_game_loaded();
+#endif
+    return BootState::Complete;
 }
 
 // Most platforms should not use this one, they should call PSP_InitStart and then do their thing

@@ -1,3 +1,6 @@
+#ifdef WOPLAY_SWITCH_MODULE
+#include "native_game.h"
+#endif
 #include <algorithm>
 #include <string_view>
 
@@ -103,6 +106,9 @@ Path GetPSPFolderOf(const Path &memStickDirectory) {
 }
 
 Path GetSysDirectory(PSPDirectories directoryType) {
+#ifdef WOPLAY_SWITCH_MODULE
+    if (directoryType == DIRECTORY_SAVESTATE) return Path(wo_state_dir());
+#endif
 	const Path &memStickDirectory = g_Config.memStickDirectory;
 	const Path pspDirectory = GetPSPFolderOf(memStickDirectory);
 

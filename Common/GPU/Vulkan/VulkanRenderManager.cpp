@@ -885,6 +885,9 @@ void VulkanRenderManager::CompileThreadFunc() {
 void VulkanRenderManager::RenderThreadFunc() {
 	SetCurrentThreadAffinity(ThreadAffinityRole::RENDER);
 	SetCurrentThreadName("VulkanRenderMan");
+#ifdef WOPLAY_VULKAN_ONLY
+	WoPlayLogThreadAffinity("Vulkan render");
+#endif
 	while (true) {
 		_dbg_assert_(useRenderThread_);
 

@@ -1,0 +1,41 @@
+{
+  "id": "ppsspp",
+  "name": "PPSSPP",
+  "nro": "woplay-ppsspp.nro",
+  "settings": "../../config/cores/ppsspp/settings.json",
+  "system_dir": "ppsspp",
+  "is_libretro": false,
+  "systems": [
+    {
+      "slug": "psp",
+      "title": "PlayStation Portable",
+      "short_title": "PSP",
+      "extensions": [
+        ".iso",
+        ".cso",
+        ".pbp",
+        ".chd",
+        ".elf",
+        ".prx"
+      ],
+      "disc_based": true,
+      "naming": "redump",
+      "games_file": "psp.dat",
+      "retroachievements_id": 41,
+      "colors": {
+        "start": "E65FC8",
+        "end": "7A6FE6",
+        "start_dark": "A84490",
+        "end_dark": "574FA8"
+      }
+    }
+  ],
+  "achievements": false,
+  "version": "1.1.2-woplay.4",
+  "profileStorageVersion": 1,
+  "hostSessionVersion": 1,
+  "stateExtensions": [
+    ".ppst"
+  ],
+  "packagePlatform": "switch"
+}

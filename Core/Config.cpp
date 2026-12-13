@@ -666,7 +666,11 @@ static int DefaultGPUBackend() {
 #if PPSSPP_PLATFORM(UWP)
 	return (int)GPUBackend::DIRECT3D11;
 #elif PPSSPP_PLATFORM(SWITCH)
+	#ifdef WOPLAY_VULKAN_ONLY
+	return (int)GPUBackend::VULKAN;
+#else
 	return (int)GPUBackend::DEKO3D;
+#endif
 #elif PPSSPP_PLATFORM(WINDOWS)
 	// On Win10, there's a good chance Vulkan will work by default.
 	if (IsWin10OrHigher()) {
@@ -789,6 +793,10 @@ bool Config::IsBackendEnabled(GPUBackend backend) {
 	if (backend != GPUBackend::DIRECT3D11)
 		return false;
 #elif PPSSPP_PLATFORM(SWITCH)
+	#ifdef WOPLAY_VULKAN_ONLY
+	if (backend != GPUBackend::VULKAN)
+		return false;
+#endif
 	if (backend != GPUBackend::OPENGL && backend != GPUBackend::VULKAN && backend != GPUBackend::ZINK && backend != GPUBackend::DEKO3D)
 		return false;
 #elif PPSSPP_PLATFORM(WINDOWS)
@@ -1150,6 +1158,9 @@ static constexpr ConfigSetting graphicsSettings[] = {
 	ConfigSetting("MultiThreading", SETTING(g_Config, bRenderMultiThreading), true, CfgFlag::DEFAULT)
 		.Label(I18NCat::DEVELOPER, "Multi-threaded rendering"),
 
+#ifdef WOPLAY_VULKAN_ONLY
+	ConfigSetting("PrecompilePipelinesOnBoot", SETTING(g_Config, bWoPlayPrecompilePipelines), false, CfgFlag::PER_GAME),
+#endif
 	ConfigSetting("ShaderCache", SETTING(g_Config, bShaderCache), true, CfgFlag::DEFAULT)
 		.Label(I18NCat::DEVELOPER, "Enable shader cache"),
 	ConfigSetting("GpuLogProfiler", SETTING(g_Config, bGpuLogProfiler), false, CfgFlag::DEFAULT)
@@ -2082,6 +2093,9 @@ bool Config::ShouldSaveSetting(const void *ptr) const {
 // If we're in game specific mode, we need to:
 // * Save the game-specific settings to the game-specific ini file.
 // * Then, save the NON-game-specific settings ONLY to the regular ini file!
+#ifdef WOPLAY_SWITCH_MODULE
+static void CommitWoPlayOptions(Config& config);
+#endif
 bool Config::Save(const char *saveReason) {
 	double startTime = time_now_d();
 	if (!IsFirstInstance()) {
@@ -2092,7 +2106,10 @@ bool Config::Save(const char *saveReason) {
 		return true;
 	}
 
-	if (!iniFilename_.empty() && g_Config.bSaveSettings) {
+	#ifdef WOPLAY_SWITCH_MODULE
+    CommitWoPlayOptions(*this);
+#endif
+    if (!iniFilename_.empty() && g_Config.bSaveSettings) {
 		if (IsGameSpecific()) {
 			// Save just the game-specific settings to the game-specific ini.
 			SaveGameConfig(gameId_, "");  // we don't pass a title, it was stored in the ini the first time.
@@ -2574,6 +2591,40 @@ bool Config::SaveGameConfig(const std::string &gameId, std::string_view titleFor
 	return true;
 }
 
+#ifdef WOPLAY_SWITCH_MODULE
+#include "native_game.h"
+static std::map<std::string,std::string> woApplied;
+static void CommitWoPlayOptions(Config& config) {
+    if(woApplied.empty())return;
+    for(const auto& ref:config.GetSettings()) {
+        const auto key=std::string(ref.section)+"/"+std::string(ref.setting->IniKey());
+        auto it=woApplied.find(key);
+        if(it==woApplied.end())continue;
+        Section current(ref.section);
+        ref.setting->WriteToIniSection(ref.block,&current);
+        std::string value;
+        if(current.Get(ref.setting->IniKey(),&value) && value!=it->second && wo_save_option(key.c_str(),value.c_str(),0))
+            it->second=value;
+    }
+}
+void Config::ApplyWoPlayOptions() {
+    for (const auto &ref : GetSettings()) {
+        const auto key = std::string(ref.section) + "/" + std::string(ref.setting->IniKey());
+        const char *value = wo_option(key.c_str(), nullptr);
+        if(!value)continue;
+        if(*value && std::string_view(value)!="@native"){
+            Section section(ref.section);
+            section.Set(ref.setting->IniKey(),std::string_view(value));
+            ref.setting->ReadFromIniSection(ref.block,&section,false);
+        }
+        Section current(ref.section);
+        ref.setting->WriteToIniSection(ref.block,&current);
+        std::string actual;
+        if(current.Get(ref.setting->IniKey(),&actual))woApplied[key]=actual;
+    }
+}
+#endif
+
 bool Config::LoadGameConfig(const std::string &gameId) {
 	bool exists;
 	Path iniFileNameFull = GetGameConfigFilePath(searchPath_, gameId, &exists);
@@ -2637,7 +2688,10 @@ bool Config::LoadGameConfig(const std::string &gameId) {
 	PostLoadCleanup();
 
 	DEBUG_LOG(Log::Config, "Game-specific config loaded: %s", gameId_.c_str());
-	return true;
+	#ifdef WOPLAY_SWITCH_MODULE
+    ApplyWoPlayOptions();
+#endif
+    return true;
 }
 
 void Config::UnloadGameConfig() {

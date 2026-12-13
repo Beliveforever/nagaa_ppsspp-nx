@@ -1,5 +1,8 @@
 #include "Common/GPU/Vulkan/SwitchLSFG.h"
 #include "Core/Config.h"
+#ifdef WOPLAY_VULKAN_ONLY
+#include "Common/File/FileUtil.h"
+#endif
 #include "Common/System/System.h"
 #include "Core/System.h"
 
@@ -21,7 +24,18 @@
 
 namespace
 {
+#ifdef WOPLAY_VULKAN_ONLY
+constexpr const char* kShaderDllPath = "sdmc:/WoPlay/system/common/lsfg/Lossless.dll";
+
+void MigrateShaderDll() {
+	const Path shared(kShaderDllPath);
+	const Path legacy("sdmc:/switch/ppsspp-nx/lsfg/Lossless.dll");
+	if (!File::Exists(shared) && File::Exists(legacy) && File::CreateFullPath(shared.NavigateUp()))
+		File::Rename(legacy, shared);
+}
+#else
 constexpr const char* kShaderDllPath = "/switch/ppsspp-nx/lsfg/Lossless.dll";
+#endif
 
 std::atomic_bool s_prepared{false};
 std::atomic_bool s_installed{false};
@@ -188,6 +202,9 @@ bool TryCreateRuntime(VkQueue queue)
 void SwitchLSFG_Configure(bool prepared, float flowScale, bool performanceMode, bool deko3d) {
 	s_flowScale = FlowScale(flowScale);
 	s_performanceMode = performanceMode;
+#ifdef WOPLAY_VULKAN_ONLY
+	MigrateShaderDll();
+#endif
 	const bool installed = FileReadable(kShaderDllPath);
 	s_installed.store(installed, std::memory_order_release);
 	s_deko3d.store(deko3d, std::memory_order_release);

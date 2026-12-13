@@ -429,6 +429,9 @@ public:
 	bool bReportAccurateFreeStorageSpace;
 	int iBloomHack; //0 = off, 1 = safe, 2 = balanced, 3 = aggressive
 	int iSkipGPUReadbackMode;  // 0 = off, 1 = skip, 2 = to texture
+#ifdef WOPLAY_VULKAN_ONLY
+	bool bWoPlayPrecompilePipelines;
+#endif
 	bool bShaderCache;  // Hidden ini-only setting, useful for debugging shader compile times.
 	bool bUberShaderVertex;
 	int iDefaultTab;
@@ -833,7 +836,10 @@ public:
 	// Note: This doesn't switch to the config, just creates it.
 	bool CreateGameConfig(std::string_view gameId);
 	bool DeleteGameConfig(std::string_view gameId);
-	bool LoadGameConfig(const std::string &gameId);
+	#ifdef WOPLAY_SWITCH_MODULE
+    void ApplyWoPlayOptions();
+#endif
+    bool LoadGameConfig(const std::string &gameId);
 	bool SaveGameConfig(const std::string &pGameId, std::string_view titleForComment);
 	void UnloadGameConfig();
 

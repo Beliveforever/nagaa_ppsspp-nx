@@ -154,8 +154,7 @@ void BuildNetworkingSettings(SettingsPage *page) {
 
 	// Ad hoc play, the built-in server and UPnP all talk to the local network.
 	auto requestLocalNetwork = [](UI::EventParams &e) {
-		CheckBox *checkBox = static_cast<CheckBox *>(e.v);
-		if (checkBox->Toggled()) {
+		if (e.v ? static_cast<CheckBox *>(e.v)->Toggled() : e.b != 0) {
 			System_RequestLocalNetworkPermission();
 		}
 	};

@@ -146,10 +146,12 @@ extern "C" void __nx_win_init() {
 			if (R_SUCCEEDED(rc)) {
 				rc = viSetLayerScalingMode(&g_switchLayer, ViScalingMode_FitToLayer);
 				if (R_SUCCEEDED(rc)) {
+#ifndef WOPLAY_VULKAN_ONLY
 					s32 maxZ = 0;
 					if (R_SUCCEEDED(viGetZOrderCountMax(&g_switchDisplay, &maxZ)) && maxZ > 0) {
 						viSetLayerZ(&g_switchLayer, maxZ - 1);
 					}
+#endif
 					rc = nwindowCreateFromLayer(&g_switchWindow, &g_switchLayer);
 					if (R_SUCCEEDED(rc)) {
 						u32 width;
@@ -2317,11 +2319,39 @@ void UpdateSDLCursor() {
 #ifdef _WIN32
 #undef main
 #endif
+#ifdef WOPLAY_SWITCH_MODULE
+#include "native_game.h"
+static int RunWoPlayPSP(int argc, char **argv);
+
+static void WoPlayBootPhase(const char *phase, u64 start) {
+	char message[160];
+	snprintf(message, sizeof(message), "%s: %.1f ms", phase,
+		1000.0 * (armGetSystemTick() - start) / armGetSystemTickFreq());
+	woplay_core_log(2, "Boot", message);
+}
+int main(int argc, char **argv) {
+    const u64 start = armGetSystemTick();
+    if (!wo_open_game("ppsspp")) return 1;
+    WoPlayBootPhase("WoPlay launch session", start);
+    std::string program = argc && argv[0] ? argv[0] : "woplay-ppsspp.nro";
+    std::string game = wo_rom();
+    char *args[] = {program.data(), game.data(), nullptr};
+    const int code = RunWoPlayPSP(2, args);
+    wo_finish(code ? "PPSSPP exited with an error" : nullptr);
+    return code;
+}
+static int RunWoPlayPSP(int argc, char **argv) {
+#else
 int main(int argc, char *argv[]) {
+#endif
 	TimeInit();
 
 #if PPSSPP_PLATFORM(SWITCH)
+#ifdef WOPLAY_SWITCH_MODULE
+	const std::string restartHandoff;
+#else
 	std::string restartHandoff = SwitchTakeRestartHandoff();
+#endif
 #endif
 	CommandLineOptions cmdLineOptions;
 	CommandLineParseResult parseResult = cmdLineOptions.Parse(argc, (const char **)argv);
@@ -2358,12 +2388,14 @@ int main(int argc, char *argv[]) {
 		g_switchExecutablePath = "sdmc:/switch/ppsspp-nx/PPSSPP.nro";
 #endif
 	}
-	SwitchUpdate_SetExecutablePath(g_switchExecutablePath);
 	SwitchForwarder_SetExecutablePath(g_switchExecutablePath);
+#ifndef WOPLAY_SWITCH_MODULE
+	SwitchUpdate_SetExecutablePath(g_switchExecutablePath);
 	std::string updateRecoveryError;
 	if (!SwitchUpdate_RecoverInstallation(&updateRecoveryError)) {
 		fprintf(stderr, "Update recovery failed: %s\n", updateRecoveryError.c_str());
 	}
+#endif
 #endif
 
 	g_logManager.EnableOutput(LogOutput::Stdio);
@@ -2375,9 +2407,11 @@ int main(int argc, char *argv[]) {
 	}
 	if (R_SUCCEEDED(socketInitializeDefault())) {
 		g_socketInitialized = true;
+		#ifndef WOPLAY_VULKAN_ONLY
 		g_nxlinkSocket = nxlinkStdio();
+#endif
 	}
-#if PPSSPP_PLATFORM(SWITCH)
+#if PPSSPP_PLATFORM(SWITCH) && !defined(WOPLAY_VULKAN_ONLY)
 	std::string forwarderLaunchError;
 	if (!cmdLineOptions.bootFilenames.empty()) {
 		std::string gamePath;
@@ -2551,7 +2585,11 @@ int main(int argc, char *argv[]) {
 	// Mac / Linux
 	char path[2048] = {};
 #if PPSSPP_PLATFORM(SWITCH)
-	strcpy(path, "/switch/ppsspp-nx/");
+	#ifdef WOPLAY_SWITCH_MODULE
+    snprintf(path, sizeof(path), "%s/", wo_system_dir());
+#else
+    strcpy(path, "/switch/ppsspp-nx/");
+#endif
 #else
 	const char *the_path = getenv("HOME");
 	if (!the_path) {
@@ -2583,16 +2621,46 @@ int main(int argc, char *argv[]) {
 #if PPSSPP_PLATFORM(SWITCH)
 	saltynx_start();
 #endif
+#ifdef WOPLAY_VULKAN_ONLY
+	const u64 initStart = armGetSystemTick();
+	const std::string cachePath = (Path(wo_system_dir()) / "cache").ToString();
+	NativeInit(argc, (const char **)argv, cmdLineOptions, path, external_dir, cachePath.c_str());
+	WoPlayBootPhase("PPSSPP configuration and assets", initStart);
+#else
 	NativeInit(argc, (const char **)argv, cmdLineOptions, path, external_dir, nullptr);
+#endif
+#ifdef WOPLAY_SWITCH_MODULE
+	g_Config.bEnableLogging = woplay_core_log_enabled(4);
+	g_logManager.SetOutputsEnabled(LogOutput::ExternalCallback);
+	g_logManager.SetAllLogLevels(LogLevel::LVERBOSE);
+	g_logManager.AddExternalLogCallback([](const LogMessage &msg, void *) {
+		int severity = 2;
+		switch (msg.level) {
+		case LogLevel::LERROR: severity = 4; break;
+		case LogLevel::LWARNING: severity = 3; break;
+		case LogLevel::LDEBUG: severity = 1; break;
+		case LogLevel::LVERBOSE: severity = 0; break;
+		default: break;
+		}
+		woplay_core_log(severity, msg.log, msg.msg.c_str());
+	}, nullptr);
+#endif
 
 #if PPSSPP_PLATFORM(SWITCH)
+#ifndef WOPLAY_VULKAN_ONLY
 	File::CreateFullPath(Path("/switch/ppsspp-nx/lsfg"));
+#endif
 	SwitchLSFG_Configure(g_Config.iGPUBackend == (int)GPUBackend::VULKAN || g_Config.iGPUBackend == (int)GPUBackend::DEKO3D,
 						 g_Config.fSwitchFrameGenerationFlowScale, g_Config.bSwitchFrameGenerationPerformance,
 						 g_Config.iGPUBackend == (int)GPUBackend::DEKO3D);
+#ifndef WOPLAY_VULKAN_ONLY
 	SwitchLibrary::Initialize();
 	if (!forwarderLaunchError.empty())
 		g_OSD.Show(OSDType::MESSAGE_ERROR, "Could not launch game", forwarderLaunchError, 8.0f);
+#else
+	WoPlayLogThreadAffinity("startup");
+	const u64 graphicsStart = armGetSystemTick();
+#endif
 #if defined(__SWITCH2__)
 	// (Ampere code, apart from the Switch's)
 	File::CreateFullPath(Path("/switch/ppsspp-nx/cache/mesa-nx2"));
@@ -2675,6 +2743,7 @@ int main(int argc, char *argv[]) {
 			nx2MesaGpuRecover();
 		}
 #endif
+#ifndef WOPLAY_VULKAN_ONLY
 		if (backend == GPUBackend::OPENGL || backend == GPUBackend::ZINK) {
 #if PPSSPP_PLATFORM(SWITCH)
 			setenv("GALLIUM_DRIVER", backend == GPUBackend::ZINK ? "zink" : "nouveau", 1);
@@ -2730,7 +2799,9 @@ int main(int argc, char *argv[]) {
 			windowDesc.data2 = (void *)window;
 			ctx = new MetalGraphicsContext();
 #endif
-		} else {
+		} else
+#endif
+		{
 			// Use a local copy of mode: this flag combination is Vulkan-specific, and if we fall back to
 			// OpenGL below, we don't want SDL_WINDOW_VULKAN to stick around and get OR'd in there too.
 			Uint32 vulkanMode = mode | SDL_WINDOW_HIDDEN;
@@ -2840,6 +2911,11 @@ int main(int argc, char *argv[]) {
 
 	// Initialization can select a fallback after NativeInit set the active backend.
 	SetGPUBackend((GPUBackend)g_Config.iGPUBackend);
+#ifdef WOPLAY_VULKAN_ONLY
+	WoPlayBootPhase("Switch Vulkan initialization", graphicsStart);
+	INFO_LOG(Log::System, "Switch render config: threaded=%d inflight=%d cpu=%d",
+		g_Config.bRenderMultiThreading, g_Config.iInflightFrames, g_Config.iCpuCore);
+#endif
 #if !defined(MOBILE_DEVICE) && !defined(USING_FBDEV)
 	// Starting in fullscreen, the window was created at the desktop's size, which is also what it goes
 	// back to when leaving fullscreen (#11991), so it gets a window's size when it does. (Creating it at that
@@ -3150,6 +3226,7 @@ int main(int argc, char *argv[]) {
 		g_RestartRequested = false;
 	}
 #endif
+#ifndef WOPLAY_SWITCH_MODULE
 	if (g_RestartRequested) {
 		std::string updateError;
 		if (!SwitchUpdate_InstallPending(R_SUCCEEDED(romfsExitResult), &updateError)) {
@@ -3178,6 +3255,7 @@ int main(int argc, char *argv[]) {
 			return 0;
 		}
 	}
+#endif
 #endif
 
 	// If a restart was requested (and supported on this platform), respawn the executable.

@@ -85,6 +85,9 @@ using namespace std::placeholders;
 #include "UI/BackgroundAudio.h"
 #include "UI/GamepadEmu.h"
 #include "UI/PauseScreen.h"
+#ifdef WOPLAY_VULKAN_ONLY
+#include "UI/WoPlayPauseScreen.h"
+#endif
 #include "UI/LoadStateConfirmScreen.h"
 #include "UI/MainScreen.h"
 #include "UI/Background.h"
@@ -592,11 +595,19 @@ void EmuScreen::focusChanged(ScreenFocusChange focusChange) {
 	}
 }
 
+void EmuScreen::OpenPauseMenu() {
+#ifdef WOPLAY_VULKAN_ONLY
+	screenManager()->push(CreateWoPlayPauseScreen(gamePath_, bootPending_));
+#else
+	screenManager()->push(new GamePauseScreen(gamePath_, bootPending_));
+#endif
+}
+
 void EmuScreen::sendMessage(UIMessage message, const char *value) {
 	// External commands, like from the Windows UI.
 	// This happens on the main thread.
 	if (message == UIMessage::REQUEST_GAME_PAUSE && screenManager()->topScreen() == this) {
-		screenManager()->push(new GamePauseScreen(gamePath_, bootPending_));
+		OpenPauseMenu();
 	} else if (message == UIMessage::REQUEST_GAME_STOP && value && !strcmp(value, "confirm")) {
 		// From a menu or shortcut (like Ctrl+W): ask the way the pause screen's Exit does.
 		if (!bootPending_) {
@@ -739,7 +750,7 @@ void EmuScreen::sendMessage(UIMessage message, const char *value) {
 				// use this as the fallback way to get into the menu.
 				// Don't do it on the first resume though, in case we launch directly into emuscreen, like from a frontend - see #18926
 				if (!equals(value, "first")) {
-					screenManager()->push(new GamePauseScreen(gamePath_, bootPending_));
+					OpenPauseMenu();
 				}
 			}
 		}
@@ -1625,7 +1636,7 @@ void EmuScreen::update() {
 
 	if (pauseTrigger_) {
 		pauseTrigger_ = false;
-		screenManager()->push(new GamePauseScreen(gamePath_, bootPending_));
+		OpenPauseMenu();
 	}
 
 	if (!PSP_IsInited())
