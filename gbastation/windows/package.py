@@ -35,6 +35,7 @@ def package(runtime, build, output):
     if module["id"] != "ppsspp" or not module["is_libretro"]:
         raise ValueError("Expected the Windows PPSSPP libretro runtime")
     module["version"] = read(Path(__file__).resolve().parents[1] / "module.json")["version"]
+    module["userStorageVersion"] = 1
     settings = read(runtime / "settings.json")
     settings["tabs"] = [tab for tab in settings["tabs"] if not tab.get("multiplayer")]
     settings["tabs"].append(network_tab())
