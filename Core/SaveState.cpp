@@ -753,7 +753,14 @@ int g_screenshotFailures;
 
 		// Savestate thumbnails don't need to be bigger.
 		constexpr int maxResMultiplier = 2;
-		ScheduleScreenshot(path, ScreenshotFormat::JPG, ScreenshotType::Display, maxResMultiplier, [path](ScreenshotResult result) {
+#ifdef WOPLAY_SWITCH_MODULE
+		// The display VFB may no longer be bound while the PSP is paused.
+		// WoPlay closes its overlay before queuing the state.
+		constexpr auto source = ScreenshotType::Output;
+#else
+		constexpr auto source = ScreenshotType::Display;
+#endif
+		ScheduleScreenshot(path, ScreenshotFormat::JPG, source, maxResMultiplier, [path](ScreenshotResult result) {
 			switch (result) {
 			case ScreenshotResult::ScreenshotNotPossible:
 				// Try again soon, for a short while.
@@ -1059,6 +1066,10 @@ int g_screenshotFailures;
 			return "";
 		}
 		time_t t = iter->second;
+#ifdef WOPLAY_SWITCH_MODULE
+		if (t <= 0)  // Some SD filesystem drivers don't report a modification time.
+			return "";
+#endif
 		tm time;
 		localtime_r((time_t*)&t, &time);
 		char buf[256];

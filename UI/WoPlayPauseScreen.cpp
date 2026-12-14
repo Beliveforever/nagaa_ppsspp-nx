@@ -43,6 +43,9 @@
 #include "ext/imgui/imgui.h"
 #include "ext/imgui/imgui_impl_thin3d.h"
 #include "native_game.h"
+#include "gbastation/switch/PauseBridge.h"
+#include "tico_glass.h"
+#include "Core/MemMap.h"
 
 namespace {
 
@@ -79,9 +82,14 @@ class WoPlayPauseScreen final : public Screen, public SettingsPageHost {
 public:
 	WoPlayPauseScreen(const Path &game, bool bootPending)
 		: gamePath_(game), title_(wo_title() && *wo_title() ? wo_title() : game.GetFilename()),
-		prefix_(SaveState::GetGamePrefix(g_paramSFO)), bootPending_(bootPending), opened_(time_now_d()) { ReadSystemPageState(&systemState_); }
+		prefix_(SaveState::GetGamePrefix(g_paramSFO)), bootPending_(bootPending), opened_(time_now_d()) {
+		ReadSystemPageState(&systemState_);
+		wo_game_frame(0);
+		OpenShared();
+	}
 
 	~WoPlayPauseScreen() override {
+		WoPSP::Close();
 		SaveSettings();
 		if (context_) {
 			ImGuiContextScope scope(context_);
@@ -103,9 +111,24 @@ public:
 	}
 
 	void update() override {
-		if (loadDone_ && *loadDone_) {
+		if (shared_)
+			UpdateShared();
+		if (operation_ && operation_->load() != 0) {
+			const bool success = operation_->load() > 0;
+			operation_.reset();
+			if (success && exiting_) {
+				SaveSettings();
+				System_ExitApp();
+			} else if (success) {
+				finish_ = true;
+			} else {
+				exiting_ = false;
+				OpenShared();
+			}
+		}
+		if (loadDone_ && loadDone_->load() != 0) {
+			finish_ = loadDone_->load() > 0;
 			loadDone_.reset();
-			finish_ = true;
 		}
 		if (finish_) {
 			finish_ = false;
@@ -145,6 +168,16 @@ private:
 	void Initialize(Draw::DrawContext *draw);
 	void SetPage(Page page) { page_ = page; selected_ = 0; }
 	void Back();
+	void OpenShared();
+	void UpdateShared();
+	void StateAction(int index, bool save, bool exit);
+	void ApplyChanges();
+	bool shared_ = false, fallback_ = false, exiting_ = false;
+	std::shared_ptr<std::atomic<int>> operation_;
+	std::vector<std::string> previews_, cheatNames_;
+	std::vector<const char *> paths_;
+	std::vector<WoMenuItem> cheats_;
+	int manual_ = 0;
 	void Activate(int index);
 	void Move(int delta);
 	void Confirm(std::string label, std::function<void()> action);
@@ -179,7 +212,7 @@ private:
 	std::string prefix_;
 	bool bootPending_;
 	double opened_;
-	std::shared_ptr<std::atomic<bool>> loadDone_;
+	std::shared_ptr<std::atomic<int>> loadDone_;
 	bool finish_ = false;
 	bool chinese_ = false;
 	ImGuiContext *context_ = nullptr;
@@ -209,6 +242,154 @@ ImFont *LoadMenuFont(const Path &path, float size) {
 	void *owned = IM_ALLOC(length);
 	memcpy(owned, data.get(), length);
 	return ImGui::GetIO().Fonts->AddFontFromMemoryTTF(owned, (int)length, size);
+}
+
+void WoPlayPauseScreen::OpenShared() {
+	if (fallback_) return;
+	WoPauseFrame frame{};
+	frame.hasMultiplayer = 1;
+	frame.hardcore = bootPending_ || Achievements::HardcoreModeActive() || !NetworkAllowSaveState();
+	if (!frame.hardcore && PSP_IsInited()) {
+		manual_ = std::clamp(g_Config.iSaveStateSlotCount, 1, 30);
+		frame.manualSlots = manual_;
+		frame.autoSlot = manual_ + 1;
+		previews_.resize(manual_ + 1);
+		paths_.resize(previews_.size());
+		for (int i = 0; i <= manual_; ++i) {
+			const bool automatic = i == manual_;
+			const auto prefix = automatic ? prefix_ + "_auto" : prefix_;
+			const int slot = automatic ? 0 : i;
+			const auto path = SaveState::GenerateSaveSlotPath(prefix, slot, SaveState::SCREENSHOT_EXTENSION);
+			previews_[i] = path.ToString();
+			paths_[i] = File::Exists(path) ? previews_[i].c_str() : nullptr;
+			if (automatic ? File::Exists(SaveState::GenerateSaveSlotPath(prefix, 0, "ppst")) : SaveState::HasSaveInSlot(prefix, slot))
+				frame.occupied |= 1u << i;
+		}
+		frame.statePreviewPaths = paths_.data();
+		frame.hasCheats = true;
+		const auto codes = CWCheatEngine(g_paramSFO.GetDiscID()).FileInfo();
+		cheats_.clear();
+		cheatNames_.clear();
+		cheatNames_.reserve(codes.size() + 1);
+		cheatNames_.push_back("启用金手指");
+		cheats_.push_back({cheatNames_.back().c_str(), g_Config.bEnableCheats, -1});
+		for (const auto &code : codes) {
+			if (!code.hasCode) continue;
+			cheatNames_.push_back(code.name);
+			cheats_.push_back({cheatNames_.back().c_str(), code.enabled, (int)code.lineNum});
+		}
+		frame.cheats = cheats_.data();
+		frame.cheatCount = (unsigned)cheats_.size();
+		if (!g_Config.bRunBehindPauseMenu && !IsNetworkConnected()) {
+			frame.pspRamBase = PSP_GetUserMemoryBase();
+			frame.pspRamBytes = PSP_GetUserMemoryEnd() - frame.pspRamBase;
+			frame.pspRam = Memory::GetPointerUnchecked(frame.pspRamBase);
+			frame.writePsp = [](unsigned address, unsigned width, uint32_t value) -> int {
+				if ((width != 1 && width != 2 && width != 4) || address < PSP_GetUserMemoryBase() ||
+					address > PSP_GetUserMemoryEnd() - width || !Memory::IsValidRange(address, width))
+					return 0;
+				Memory::MemcpyUnchecked(address, &value, width);
+				currentMIPS->InvalidateICacheRangeDeferred(address, width);
+				return 1;
+			};
+		}
+	}
+	shared_ = true;
+	WoPSP::Open(frame);
+}
+
+void WoPlayPauseScreen::ApplyChanges() {
+	const auto resolution = g_Config.iInternalResolution;
+	g_Config.ApplyWoPlayOptions();
+	g_Config.bRunBehindPauseMenu = false;
+	WoPSP::ApplyBindings();
+	WoPSP::ReloadEffects();
+	if (resolution != g_Config.iInternalResolution)
+		System_PostUIMessage(UIMessage::GPU_RENDER_RESIZED);
+	System_PostUIMessage(UIMessage::GPU_CONFIG_CHANGED);
+	if (SwitchLSFG_IsAvailable() && g_Config.bSwitchFrameGeneration != SwitchLSFG_IsEnabled()) {
+		float fps = 0.0f;
+		__DisplayGetFPS(nullptr, &fps, nullptr);
+		SwitchLSFG_RequestEnabled(g_Config.bSwitchFrameGeneration, fps);
+	}
+}
+
+void WoPlayPauseScreen::StateAction(int index, bool save, bool exit) {
+	if (index < 1 || index > manual_ + 1 || bootPending_ || Achievements::HardcoreModeActive() || !NetworkAllowSaveState()) {
+		OpenShared();
+		return;
+	}
+	const bool automatic = index == manual_ + 1;
+	const auto prefix = automatic ? prefix_ + "_auto" : prefix_;
+	const int slot = automatic ? 0 : index - 1;
+	if (!automatic)
+		g_Config.iCurrentStateSlot = slot;
+	exiting_ = exit;
+	operation_ = std::make_shared<std::atomic<int>>(0);
+	auto done = [result = operation_, exit](SaveState::Status status, std::string_view message, std::string_view metadata) {
+		const bool ok = status != SaveState::Status::FAILURE;
+		if (!exit || !ok)
+			ShowMessageAfterSaveStateAction(status, message, metadata);
+		woplay_core_log(ok ? 2 : 4, "PSP", ok ? "State operation completed" : "State operation failed");
+		*result = ok ? 1 : -1;
+	};
+	if (save)
+		SaveState::SaveSlot(prefix, slot, done);
+	else
+		SaveState::LoadSlot(prefix, slot, done);
+}
+
+void WoPlayPauseScreen::UpdateShared() {
+	int index;
+	bool changed;
+	const int action = WoPSP::Poll(&index, &changed);
+	settingsDirty_ |= changed;
+	if (!action) return;
+	char trace[80];
+	snprintf(trace, sizeof(trace), "Menu action=%d slot=%d", action, index);
+	woplay_core_log(2, "PSP", trace);
+	WoPSP::Close();
+	shared_ = false;
+	if (settingsDirty_) {
+		ApplyChanges();
+		SaveSettings();
+	}
+	switch (action) {
+	case WoResume: finish_ = true; break;
+	case WoExit:
+		if (manual_ && !bootPending_ && NetworkAllowSaveState() && !Achievements::HardcoreModeActive() &&
+			std::string_view(wo_option("save_on_exit", "true")) == "true")
+			StateAction(manual_ + 1, true, true);
+		else
+			System_ExitApp();
+		break;
+	case WoSave:
+	case WoLoad:
+		StateAction(index, action == WoSave, false);
+		break;
+	case WoMultiplayer:
+		OpenSettings(Local("联机", "Multiplayer"), I18NCat::NETWORKING, BuildNetworkingSettings);
+		break;
+	case WoReset:
+	case WoRestart:
+		System_PostUIMessage(UIMessage::REQUEST_GAME_RESET);
+		finish_ = true;
+		break;
+	case WoCheat:
+		if (index == -1) {
+			g_Config.bEnableCheats = !g_Config.bEnableCheats;
+			g_Config.bReloadCheats = true;
+			g_Config.Save("WoPlay cheats");
+		} else {
+			for (const auto &code : cheats_)
+				if (code.id == index) ChangeCheat(index, code.active != 0);
+		}
+		OpenShared();
+		break;
+	default:
+		fallback_ = true;
+		break;
+	}
 }
 
 void WoPlayPauseScreen::Initialize(Draw::DrawContext *draw) {
@@ -341,6 +522,8 @@ ScreenRenderFlags WoPlayPauseScreen::render(ScreenRenderMode) {
 	if (!draw)
 		return ScreenRenderFlags::NONE;
 	screenManager()->getUIContext()->Flush();
+	if (shared_ || operation_ || exiting_)
+		return ScreenRenderFlags::NONE;
 	if (!context_)
 		Initialize(draw);
 	ImGuiContextScope scope(context_);
@@ -397,6 +580,10 @@ void WoPlayPauseScreen::Back() {
 		settings_.pop_back();
 		SetPage(settings_.empty() ? settingsReturn_ : Page::NativeSettings);
 		selected_ = parentSelection;
+		if (page_ == Page::Home && !fallback_) {
+			SaveSettings();
+			OpenShared();
+		}
 	} else if (page_ == Page::Controls) {
 		SetPage(Page::NativeSettings);
 	} else if (page_ != Page::Home) {
@@ -428,6 +615,7 @@ void WoPlayPauseScreen::Activate(int index) {
 }
 
 bool WoPlayPauseScreen::key(const KeyInput &key) {
+	if (shared_ || operation_ || exiting_) return true;
 	if (!(key.flags & KeyInputFlags::DOWN))
 		return true;
 	if (bindButton_) {
@@ -464,6 +652,7 @@ bool WoPlayPauseScreen::key(const KeyInput &key) {
 }
 
 bool WoPlayPauseScreen::touch(const TouchInput &touch) {
+	if (shared_ || operation_ || exiting_) return true;
 	if (touch.flags & (TouchInputFlags::CANCEL | TouchInputFlags::RELEASE_ALL)) {
 		touchIndex_ = touchId_ = -1;
 		return true;
@@ -495,6 +684,7 @@ bool WoPlayPauseScreen::touch(const TouchInput &touch) {
 }
 
 void WoPlayPauseScreen::axis(const AxisInput &axis) {
+	if (shared_ || operation_ || exiting_) return;
 	if (bindButton_ && std::abs(axis.value) > 0.85f) {
 		KeyMap::SetInputMapping(bindButton_, KeyMap::MultiInputMapping(InputMapping(axis.deviceId, axis.axisId, axis.value > 0 ? 1 : -1)), true);
 		KeyMap::UpdateNativeMenuKeys();
@@ -522,11 +712,11 @@ void WoPlayPauseScreen::Confirm(std::string label, std::function<void()> action)
 }
 
 void WoPlayPauseScreen::Load(const std::function<void(SaveState::Callback)> &load) {
-	auto done = std::make_shared<std::atomic<bool>>(false);
+	auto done = std::make_shared<std::atomic<int>>(0);
 	loadDone_ = done;
 	load([done](SaveState::Status status, std::string_view message, std::string_view metadata) {
 		ShowMessageAfterSaveStateAction(status, message, metadata);
-		*done = true;
+		*done = status == SaveState::Status::FAILURE ? -1 : 1;
 	});
 }
 
@@ -956,7 +1146,7 @@ std::vector<MenuRow> WoPlayPauseScreen::Rows() {
 			{"\uE30C", Local("画面", "Display"), Local("显示与渲染设置", "Display and rendering"), [this] { OpenSettings(Local("图形", "Graphics"), I18NCat::GRAPHICS, BuildGraphicsSettings); }},
 			{"\uE30F", Local("按键设置", "Controls"), Local("控制器映射", "Controller mapping"), [this] { OpenSettings(Local("控制", "Controls"), I18NCat::CONTROLS, [this](SettingsPage *page) { ControlsSettings(page); }); }},
 			{"\uE8B8", Local("设置", "Settings"), Local("模拟器配置", "Emulator settings"), state(Page::Settings)},
-			{"\uE042", Local("倒带", "Rewind"), "", [this] { Load([](SaveState::Callback cb) { SaveState::Rewind(cb); }); }, stateAllowed && SaveState::CanRewind()},
+			{"\uE63E", Local("联机", "Multiplayer"), Local("局域网与 Ad Hoc", "Ad Hoc networking"), [this] { OpenSettings(Local("联机", "Multiplayer"), I18NCat::NETWORKING, BuildNetworkingSettings); }},
 			{"\uE8AC", Local("退出游戏", "Quit game"), "", [this] { Confirm(Local("退出游戏并返回 WoPlay？", "Quit and return to WoPlay?"), [this] { SaveSettings(); System_ExitApp(); }); }},
 		};
 	case Page::Save:

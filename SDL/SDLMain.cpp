@@ -2321,6 +2321,7 @@ void UpdateSDLCursor() {
 #endif
 #ifdef WOPLAY_SWITCH_MODULE
 #include "native_game.h"
+#include "gbastation/switch/PauseBridge.h"
 static int RunWoPlayPSP(int argc, char **argv);
 
 static void WoPlayBootPhase(const char *phase, u64 start) {
@@ -2332,12 +2333,15 @@ static void WoPlayBootPhase(const char *phase, u64 start) {
 int main(int argc, char **argv) {
     const u64 start = armGetSystemTick();
     if (!wo_open_game("ppsspp")) return 1;
+    WoPSP::RecordHeap("start");
     WoPlayBootPhase("WoPlay launch session", start);
     std::string program = argc && argv[0] ? argv[0] : "woplay-ppsspp.nro";
     std::string game = wo_rom();
     char *args[] = {program.data(), game.data(), nullptr};
     const int code = RunWoPlayPSP(2, args);
+    wo_game_frame(0);
     wo_finish(code ? "PPSSPP exited with an error" : nullptr);
+    WoPSP::RecordHeap("return");
     return code;
 }
 static int RunWoPlayPSP(int argc, char **argv) {
@@ -2665,6 +2669,10 @@ int main(int argc, char *argv[]) {
 	// (Ampere code, apart from the Switch's)
 	File::CreateFullPath(Path("/switch/ppsspp-nx/cache/mesa-nx2"));
 	setenv("MESA_SHADER_CACHE_DIR", "/switch/ppsspp-nx/cache/mesa-nx2", 1);
+#elif defined(WOPLAY_SWITCH_MODULE)
+	const std::string mesaCache = (Path(wo_system_dir()) / "cache" / "mesa").ToString();
+	File::CreateFullPath(Path(mesaCache));
+	setenv("MESA_SHADER_CACHE_DIR", mesaCache.c_str(), 1);
 #else
 	File::CreateFullPath(Path("/switch/ppsspp-nx/cache/mesa"));
 	setenv("MESA_SHADER_CACHE_DIR", "/switch/ppsspp-nx/cache/mesa", 1);

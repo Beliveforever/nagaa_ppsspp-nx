@@ -87,6 +87,8 @@ using namespace std::placeholders;
 #include "UI/PauseScreen.h"
 #ifdef WOPLAY_VULKAN_ONLY
 #include "UI/WoPlayPauseScreen.h"
+#include "gbastation/switch/PauseBridge.h"
+#include "native_game.h"
 #endif
 #include "UI/LoadStateConfirmScreen.h"
 #include "UI/MainScreen.h"
@@ -441,9 +443,21 @@ void EmuScreen::bootComplete() {
 	System_Notify(SystemNotification::DISASSEMBLY);
 
 	NOTICE_LOG(Log::Boot, "Booted %s...", PSP_CoreParameter().fileToStart.c_str());
+#ifdef WOPLAY_VULKAN_ONLY
+	WoPSP::ApplyBindings();
+	g_Config.bRunBehindPauseMenu = false;
+	WoPSP::ReloadEffects();
+#endif
 	if (!Achievements::HardcoreModeActive() && !bootIsReset_) {
 		// Don't auto-load savestates in hardcore mode.
-		AutoLoadSaveState();
+#ifdef WOPLAY_VULKAN_ONLY
+		const std::string prefix = SaveState::GetGamePrefix(g_paramSFO) + "_auto";
+		if (std::string_view(wo_option("resume_on_launch", "false")) == "true" &&
+			File::Exists(SaveState::GenerateSaveSlotPath(prefix, 0, "ppst")) && NetworkAllowSaveState())
+			SaveState::LoadSlot(prefix, 0, &ShowMessageAfterSaveStateAction);
+		else
+#endif
+			AutoLoadSaveState();
 	}
 
 #ifndef MOBILE_DEVICE
@@ -1630,6 +1644,13 @@ void EmuScreen::update() {
 		return;
 	}
 
+#ifdef WOPLAY_VULKAN_ONLY
+	if (screenManager()->topScreen() == this && PSP_IsInited() && !bootPending_) {
+		wo_game_frame(1);
+		if (WoPSP::MenuPressed())
+			pauseTrigger_ = true;
+	}
+#endif
 	if (g_controlMapper.PollPauseTrigger()) {
 		pauseTrigger_ = true;
 	}

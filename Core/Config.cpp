@@ -2594,6 +2594,7 @@ bool Config::SaveGameConfig(const std::string &gameId, std::string_view titleFor
 #ifdef WOPLAY_SWITCH_MODULE
 #include "native_game.h"
 static std::map<std::string,std::string> woApplied;
+static std::map<std::string,bool> woOverridden;
 static void CommitWoPlayOptions(Config& config) {
     if(woApplied.empty())return;
     for(const auto& ref:config.GetSettings()) {
@@ -2616,6 +2617,10 @@ void Config::ApplyWoPlayOptions() {
             Section section(ref.section);
             section.Set(ref.setting->IniKey(),std::string_view(value));
             ref.setting->ReadFromIniSection(ref.block,&section,false);
+            woOverridden[key] = true;
+        } else if (woOverridden.erase(key)) {
+            // Returning to the native default must undo a live WoPlay override.
+            ref.setting->ReadFromIniSection(ref.block, nullptr, true);
         }
         Section current(ref.section);
         ref.setting->WriteToIniSection(ref.block,&current);

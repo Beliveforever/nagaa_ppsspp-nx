@@ -31,11 +31,43 @@
     }
   ],
   "achievements": false,
-  "version": "1.1.2-woplay.4",
+  "version": "1.1.3",
   "profileStorageVersion": 1,
   "hostSessionVersion": 1,
   "stateExtensions": [
     ".ppst"
   ],
-  "packagePlatform": "switch"
+  "packagePlatform": "switch",
+  "displayPresetOptions": [
+    "Graphics/InternalResolution",
+    "Graphics/MultiSampleLevel",
+    "Graphics/VerticalSync",
+    "Graphics/LowLatencyPresent",
+    "Graphics/InflightFrames",
+    "Graphics/FrameSkip",
+    "Graphics/AutoFrameSkip",
+    "Graphics/RenderDuplicateFrames",
+    "Graphics/TextureFiltering",
+    "Graphics/Smart2DTexFiltering",
+    "Graphics/AnisotropyLevel",
+    "Graphics/SwitchFrameGeneration",
+    "Graphics/SwitchFrameGenerationPerformance",
+    "Graphics/PrecompilePipelinesOnBoot",
+    "Graphics/TexScalingLevel",
+    "Graphics/TexScalingType",
+    "Graphics/TexDeposterize",
+    "Graphics/ReplaceTextures",
+    "Graphics/ReplacementTextureLoadSpeed",
+    "Graphics/SkipBufferEffects",
+    "Graphics/SkipGPUReadbackMode",
+    "Graphics/BloomHack",
+    "Graphics/DepthRasterMode",
+    "overlayLayer",
+    "overlayEnabled",
+    "overlayPath",
+    "filter",
+    "shaderEnabled",
+    "shaderPreset",
+    "shaderParameters"
+  ]
 }

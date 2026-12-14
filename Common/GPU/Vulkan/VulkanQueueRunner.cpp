@@ -11,6 +11,14 @@
 
 using namespace PPSSPP_VK;
 
+#ifdef WOPLAY_VULKAN_ONLY
+namespace WoPSP {
+bool Overlay(VulkanContext *vk, VkRenderPass pass, VkCommandBuffer cmd);
+void Effects(VulkanContext *vk, VkCommandBuffer cmd, VkImage image, VkRenderPass pass, VkFramebuffer target, int slot);
+void Shutdown();
+}
+#endif
+
 // Debug help: adb logcat -s DEBUG AndroidRuntime PPSSPPNativeActivity PPSSPP NativeSurfaceView PowerSaveModeReceiver InputDeviceState PpssppActivity CameraHelper PPSSPPSizeManager
 
 static void MergeRenderAreaRectInto(VkRect2D *dest, const VkRect2D &src) {
@@ -72,6 +80,9 @@ void VulkanQueueRunner::CreateDeviceObjects() {
 void VulkanQueueRunner::DestroyDeviceObjects() {
 	DEBUG_LOG(Log::G3D, "VulkanQueueRunner::DestroyDeviceObjects");
 
+#ifdef WOPLAY_VULKAN_ONLY
+	WoPSP::Shutdown();
+#endif
 	syncReadback_.Destroy(vulkan_);
 
 	renderPasses_.IterateMut([&](const RPKey &rpkey, VKRRenderPass *rp) {
@@ -1475,7 +1486,16 @@ void VulkanQueueRunner::PerformRenderPass(const VKRStep &step, VkCommandBuffer c
 			break;
 		}
 	}
+#ifdef WOPLAY_VULKAN_ONLY
+	const bool mainDisplay = !fb && !step.render.swapchain;
+	const bool paused = mainDisplay && WoPSP::Overlay(vulkan_,
+		GetCompatibleRenderPass()->Get(vulkan_, RenderPassType::BACKBUFFER, VK_SAMPLE_COUNT_1_BIT), cmd);
+#endif
 	vkCmdEndRenderPass(cmd);
+#ifdef WOPLAY_VULKAN_ONLY
+	if (mainDisplay && !paused)
+		WoPSP::Effects(vulkan_, cmd, backbufferImage_, GetCompatibleRenderPass()->Get(vulkan_, RenderPassType::BACKBUFFER, VK_SAMPLE_COUNT_1_BIT), backbuffer_, curFrame);
+#endif
 
 	_dbg_assert_(recordBarrier_.empty());
 
