@@ -912,6 +912,10 @@ void VulkanRenderManager::RenderThreadFunc() {
 		}
 
 		Run(*task);
+#ifdef WOPLAY_VULKAN_ONLY
+		if (task->runType == VKRRunType::PRESENT)
+			WoPlaySampleThreadCPU("Vulkan render");
+#endif
 		delete task;
 	}
 

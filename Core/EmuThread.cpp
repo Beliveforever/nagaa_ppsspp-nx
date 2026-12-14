@@ -119,7 +119,11 @@ bool RunMainLoop(GraphicsContext *graphicsContext, Application *application, std
 
 	g_inLoop = true;
 
-	while (frame(graphicsContext)) {}
+	while (frame(graphicsContext)) {
+#ifdef WOPLAY_VULKAN_ONLY
+		WoPlaySampleThreadCPU("PSP CPU");
+#endif
+	}
 
 	// NOTE: Don't call stuff like Core_Stop here. On Android, we fully shut down graphics when you switch away from the app,
 	// then boot it up again when returning. That means stopping this thread and restarting it.

@@ -2638,7 +2638,11 @@ int main(int argc, char *argv[]) {
 #ifdef WOPLAY_SWITCH_MODULE
 	g_Config.bEnableLogging = woplay_core_log_enabled(4);
 	g_logManager.SetOutputsEnabled(LogOutput::ExternalCallback);
-	g_logManager.SetAllLogLevels(LogLevel::LVERBOSE);
+	// Reject suppressed HLE calls before formatting their arguments and timestamps.
+	g_logManager.SetAllLogLevels(woplay_core_log_enabled(0) ? LogLevel::LVERBOSE :
+		woplay_core_log_enabled(1) ? LogLevel::LDEBUG :
+		woplay_core_log_enabled(2) ? LogLevel::LINFO :
+		woplay_core_log_enabled(3) ? LogLevel::LWARNING : LogLevel::LERROR);
 	g_logManager.AddExternalLogCallback([](const LogMessage &msg, void *) {
 		int severity = 2;
 		switch (msg.level) {
@@ -2923,8 +2927,9 @@ int main(int argc, char *argv[]) {
 	SetGPUBackend((GPUBackend)g_Config.iGPUBackend);
 #ifdef WOPLAY_VULKAN_ONLY
 	WoPlayBootPhase("Switch Vulkan initialization", graphicsStart);
-	INFO_LOG(Log::System, "Switch render config: threaded=%d inflight=%d cpu=%d",
-		g_Config.bRenderMultiThreading, g_Config.iInflightFrames, g_Config.iCpuCore);
+	INFO_LOG(Log::System, "Switch render config: threaded=%d inflight=%d cpu=%d fastmem=%d",
+		g_Config.bRenderMultiThreading && g_Config.iInflightFrames != 1, g_Config.iInflightFrames,
+		g_Config.iCpuCore, g_Config.bFastMemory);
 #endif
 #if !defined(MOBILE_DEVICE) && !defined(USING_FBDEV)
 	// Starting in fullscreen, the window was created at the desktop's size, which is also what it goes

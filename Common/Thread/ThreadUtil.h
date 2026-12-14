@@ -34,7 +34,7 @@ enum class ThreadAffinityRole {
 void SetCurrentThreadAffinity(ThreadAffinityRole role);
 void SetCurrentThreadToProcessAffinity();
 #ifdef WOPLAY_VULKAN_ONLY
-int WoPlaySwitchCoreCount();
+void WoPlaySampleThreadCPU(const char *role);
 void WoPlayLogThreadAffinity(const char *role);
 #endif
 

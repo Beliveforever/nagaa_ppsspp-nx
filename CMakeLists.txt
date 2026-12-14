@@ -422,7 +422,7 @@ endif()
 # naett wraps a native HTTPS implementation per platform: WinHTTP on Windows, the Java
 # APIs on Android, NSURLSession on macOS, and libcurl elsewhere.
 if(USE_LIBNX)
-	set(PPSSPP_SWITCH_RELEASE_VERSION "1.1.5" CACHE STRING "PPSSPP Switch release version")
+	set(PPSSPP_SWITCH_RELEASE_VERSION "1.1.6" CACHE STRING "PPSSPP Switch release version")
 	add_compile_definitions(PPSSPP_SWITCH_RELEASE_VERSION="${PPSSPP_SWITCH_RELEASE_VERSION}")
 	find_path(SWITCH_CURL_INCLUDE_DIR curl/curl.h REQUIRED)
 	find_library(SWITCH_CURL_LIBRARY NAMES curl REQUIRED)
@@ -1820,8 +1820,11 @@ if(WOPLAY_SWITCH_MODULE)
         PROPERTIES COMPILE_DEFINITIONS WOPLAY_PSP_MENU)
     target_link_libraries(${TargetBin} "${psp_menu_build}/psp-menu.o")
     target_link_options(${TargetBin} PRIVATE "LINKER:-u,__wrap_envGetHeapOverrideAddr"
-        "LINKER:--wrap=envGetHeapOverrideAddr" "LINKER:--wrap=envGetHeapOverrideSize")
-    set(WOPLAY_NATIVE_BUILD "${psp_menu_build}/native")
+        "LINKER:--wrap=envGetHeapOverrideAddr" "LINKER:--wrap=envGetHeapOverrideSize"
+        "LINKER:--wrap=svcStartThread")
+    # The SDK helper declares a cache variable. Seed it even on a clean build
+    # so it cannot replace our PSP-specific session library with the generic SDK.
+    set(WOPLAY_NATIVE_BUILD "${psp_menu_build}/native" CACHE PATH "WoPlay PSP session SDK" FORCE)
     woplay_link_switch_session(${TargetBin})
 endif()
 
