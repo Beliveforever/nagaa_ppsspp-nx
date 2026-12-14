@@ -914,7 +914,9 @@ static void UpdateScreenDPI(SDL_Window *window) {
 // Simple implementations of System functions
 
 void System_Toast(std::string_view text) {
-#ifdef _WIN32
+#ifdef WOPLAY_SWITCH_MODULE
+	g_OSD.Show(OSDType::MESSAGE_INFO, text);
+#elif defined(_WIN32)
 	std::wstring str = ConvertUTF8ToWString(text);
 	MessageBox(0, str.c_str(), L"Toast!", MB_ICONINFORMATION);
 #else

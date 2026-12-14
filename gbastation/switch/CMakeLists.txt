@@ -22,7 +22,7 @@ endforeach()
 add_library(psp_ui STATIC screen.vert.inc screen.frag.inc "${native}/tico_glass.cpp" "${native}/glass_pause.cpp" "${native}/vulkan_pause.cpp"
     "${imgui}/backends/imgui_impl_vulkan.cpp" "${rf}/woplay_effects.cpp"
     "${tico}/TicoShaderChain.cpp" "${tico}/TicoSlang.cpp" "${tico}/deps/SPIRV-Reflect/spirv_reflect.c"
-    effects.cpp)
+    effects.cpp Notices.cpp)
 set_source_files_properties("${rf}/woplay_effects.cpp" PROPERTIES COMPILE_DEFINITIONS WOPLAY_SINGLE_SCREEN)
 target_compile_definitions(psp_ui PRIVATE WOPLAY_VULKAN_PAUSE WOPLAY_PSP_MENU IMGUI_IMPL_VULKAN_NO_PROTOTYPES
     DISABLE_LOGGING TICO_FIXED_QUAD_MVP TICO_FRAME_SLOTS=3 TICO_SHADER_CACHE_DIR="sdmc:/WoPlay/system/ppsspp/cache/slang/")
@@ -32,7 +32,7 @@ target_link_libraries(psp_ui PRIVATE gbs::core_ui woplay_native glslang glslang-
 foreach(lib psp_ui gbs_core_ui gbs_imgui gbs_emulation gbs_core_common webpdecoder lunasvg plutovg glslang glslang-default-resource-limits)
     list(APPEND inputs "$<TARGET_FILE:${lib}>")
 endforeach()
-foreach(sym wo_vulkan_menu_setup wo_vulkan_menu_frame wo_glass_end wo_glass_shutdown psp_effects_draw psp_effects_shutdown)
+foreach(sym wo_vulkan_menu_setup wo_vulkan_menu_frame wo_glass_end wo_glass_shutdown psp_effects_draw psp_effects_shutdown psp_notices_draw psp_notices_shutdown)
     list(APPEND keep -u ${sym})
     list(APPEND export_syms -G ${sym})
 endforeach()

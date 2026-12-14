@@ -11,6 +11,8 @@ namespace WoPSP {
 void Open(const WoPauseFrame &frame);
 void Close();
 void ReloadEffects();
+int DialogButton(float x, float y);
+bool DismissNotice(float x, float y);
 int Poll(int *index, bool *changed);
 bool MenuPressed();
 void ApplyBindings();

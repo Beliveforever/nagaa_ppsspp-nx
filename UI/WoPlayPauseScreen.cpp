@@ -1,4 +1,5 @@
 #include "UI/WoPlayPauseScreen.h"
+#include "Common/System/OSD.h"
 
 #include <algorithm>
 #include <array>
@@ -78,12 +79,56 @@ struct Hit {
 	int index;
 };
 
+class WoPlayPrompt final : public Screen {
+public:
+	WoPlayPrompt(const std::string &title, const std::string &detail, std::function<void()> confirm)
+		: confirm_(std::move(confirm)), id_(confirm_ ? "woplay_confirm" : "woplay_alert") {
+		g_OSD.CancelById("woplay_menu");
+		g_OSD.Show(OSDType::MESSAGE_CENTERED_WARNING, title, detail, 86400.f, id_);
+	}
+	~WoPlayPrompt() override { g_OSD.CancelById(id_); }
+	const char *tag() const override { return "WoPlayPrompt"; }
+	bool isTransparent() const override { return true; }
+	ScreenRenderFlags render(ScreenRenderMode) override {
+		screenManager()->getUIContext()->Flush();
+		return ScreenRenderFlags::NONE;
+	}
+	bool key(const KeyInput &key) override {
+		if (key.flags & KeyInputFlags::DOWN) {
+			if (key.keyCode == NKCODE_BUTTON_3 || key.keyCode == NKCODE_ENTER)
+				Close(true);
+			else if (key.keyCode == NKCODE_BUTTON_2 || UI::IsEscapeKey(key))
+				Close(false);
+		}
+		return true;
+	}
+	bool touch(const TouchInput &touch) override {
+		if (touch.flags & TouchInputFlags::DOWN) {
+			const int choice = WoPSP::DialogButton(touch.x / g_display.dp_xres, touch.y / g_display.dp_yres);
+			if (choice != 0) Close(choice > 0);
+		}
+		return true;
+	}
+	void axis(const AxisInput &) override {}
+private:
+	void Close(bool accepted) {
+		if (closing_) return;
+		closing_ = true;
+		if (accepted && confirm_) confirm_();
+		screenManager()->finishDialog(this, DR_BACK);
+	}
+	std::function<void()> confirm_;
+	const char *id_;
+	bool closing_ = false;
+};
+
 class WoPlayPauseScreen final : public Screen, public SettingsPageHost {
 public:
 	WoPlayPauseScreen(const Path &game, bool bootPending)
 		: gamePath_(game), title_(wo_title() && *wo_title() ? wo_title() : game.GetFilename()),
 		prefix_(SaveState::GetGamePrefix(g_paramSFO)), bootPending_(bootPending), opened_(time_now_d()) {
 		ReadSystemPageState(&systemState_);
+		g_OSD.CancelById("woplay_menu");
 		wo_game_frame(0);
 		OpenShared();
 	}
@@ -137,6 +182,13 @@ public:
 		}
 	}
 
+	void dialogFinished(const Screen *, DialogResult) override {
+		if (confirmingLoad_) {
+			confirmingLoad_ = false;
+			if (!operation_ && !shared_) OpenShared();
+		}
+	}
+
 	bool key(const KeyInput &key) override;
 	bool touch(const TouchInput &touch) override;
 	void axis(const AxisInput &axis) override;
@@ -173,6 +225,7 @@ private:
 	void StateAction(int index, bool save, bool exit);
 	void ApplyChanges();
 	bool shared_ = false, fallback_ = false, exiting_ = false;
+	bool confirmingLoad_ = false;
 	std::shared_ptr<std::atomic<int>> operation_;
 	std::vector<std::string> previews_, cheatNames_;
 	std::vector<const char *> paths_;
@@ -326,10 +379,17 @@ void WoPlayPauseScreen::StateAction(int index, bool save, bool exit) {
 		g_Config.iCurrentStateSlot = slot;
 	exiting_ = exit;
 	operation_ = std::make_shared<std::atomic<int>>(0);
-	auto done = [result = operation_, exit](SaveState::Status status, std::string_view message, std::string_view metadata) {
+	auto done = [result = operation_, exit, automatic, save, index](SaveState::Status status, std::string_view message, std::string_view metadata) {
 		const bool ok = status != SaveState::Status::FAILURE;
-		if (!exit || !ok)
+		if (status == SaveState::Status::SUCCESS && !exit) {
+			const std::string label = automatic ? "已读取自动存档" :
+				std::string(save ? "已保存到档位 " : "已读取档位 ") + std::to_string(index);
+			g_OSD.Show(OSDType::MESSAGE_SUCCESS, label, 2.2f, "savestateaction");
+		} else if (!ok) {
+			g_OSD.Show(OSDType::MESSAGE_ERROR, save ? "保存存档失败" : "读取存档失败", message, 5.f, "savestateaction");
+		} else if (status != SaveState::Status::SUCCESS) {
 			ShowMessageAfterSaveStateAction(status, message, metadata);
+		}
 		woplay_core_log(ok ? 2 : 4, "PSP", ok ? "State operation completed" : "State operation failed");
 		*result = ok ? 1 : -1;
 	};
@@ -364,8 +424,18 @@ void WoPlayPauseScreen::UpdateShared() {
 			System_ExitApp();
 		break;
 	case WoSave:
+		StateAction(index, true, false);
+		break;
 	case WoLoad:
-		StateAction(index, action == WoSave, false);
+		if (g_Config.bConfirmLoadState) {
+			confirmingLoad_ = true;
+			const auto slot = index == manual_ + 1 ? "自动存档" : "档位 " + std::to_string(index);
+			screenManager()->push(CreateWoPlayPrompt("读取存档", "读取" + slot + " 将替换当前进度。", [this, index] {
+				StateAction(index, false, false);
+			}));
+		} else {
+			StateAction(index, false, false);
+		}
 		break;
 	case WoMultiplayer:
 		OpenSettings(Local("联机", "Multiplayer"), I18NCat::NETWORKING, BuildNetworkingSettings);
@@ -522,7 +592,7 @@ ScreenRenderFlags WoPlayPauseScreen::render(ScreenRenderMode) {
 	if (!draw)
 		return ScreenRenderFlags::NONE;
 	screenManager()->getUIContext()->Flush();
-	if (shared_ || operation_ || exiting_)
+	if (shared_ || operation_ || exiting_ || confirmingLoad_)
 		return ScreenRenderFlags::NONE;
 	if (!context_)
 		Initialize(draw);
@@ -615,7 +685,7 @@ void WoPlayPauseScreen::Activate(int index) {
 }
 
 bool WoPlayPauseScreen::key(const KeyInput &key) {
-	if (shared_ || operation_ || exiting_) return true;
+	if (shared_ || operation_ || exiting_ || confirmingLoad_) return true;
 	if (!(key.flags & KeyInputFlags::DOWN))
 		return true;
 	if (bindButton_) {
@@ -652,7 +722,7 @@ bool WoPlayPauseScreen::key(const KeyInput &key) {
 }
 
 bool WoPlayPauseScreen::touch(const TouchInput &touch) {
-	if (shared_ || operation_ || exiting_) return true;
+	if (shared_ || operation_ || exiting_ || confirmingLoad_) return true;
 	if (touch.flags & (TouchInputFlags::CANCEL | TouchInputFlags::RELEASE_ALL)) {
 		touchIndex_ = touchId_ = -1;
 		return true;
@@ -684,7 +754,7 @@ bool WoPlayPauseScreen::touch(const TouchInput &touch) {
 }
 
 void WoPlayPauseScreen::axis(const AxisInput &axis) {
-	if (shared_ || operation_ || exiting_) return;
+	if (shared_ || operation_ || exiting_ || confirmingLoad_) return;
 	if (bindButton_ && std::abs(axis.value) > 0.85f) {
 		KeyMap::SetInputMapping(bindButton_, KeyMap::MultiInputMapping(InputMapping(axis.deviceId, axis.axisId, axis.value > 0 ? 1 : -1)), true);
 		KeyMap::UpdateNativeMenuKeys();
@@ -1230,6 +1300,10 @@ std::vector<MenuRow> WoPlayPauseScreen::Rows() {
 }
 
 }  // namespace
+
+Screen *CreateWoPlayPrompt(const std::string &title, const std::string &detail, std::function<void()> confirm) {
+	return new WoPlayPrompt(title, detail, std::move(confirm));
+}
 
 Screen *CreateWoPlayPauseScreen(const Path &gamePath, bool bootPending) {
 	return new WoPlayPauseScreen(gamePath, bootPending);

@@ -13,8 +13,7 @@ using namespace PPSSPP_VK;
 
 #ifdef WOPLAY_VULKAN_ONLY
 namespace WoPSP {
-bool Overlay(VulkanContext *vk, VkRenderPass pass, VkCommandBuffer cmd);
-void Effects(VulkanContext *vk, VkCommandBuffer cmd, VkImage image, VkRenderPass pass, VkFramebuffer target, int slot);
+void Compose(VulkanContext *vk, VkCommandBuffer cmd, VkImage image, VkRenderPass pass, VkFramebuffer target, int slot);
 void Shutdown();
 }
 #endif
@@ -1487,15 +1486,10 @@ void VulkanQueueRunner::PerformRenderPass(const VKRStep &step, VkCommandBuffer c
 		}
 	}
 #ifdef WOPLAY_VULKAN_ONLY
-	const bool mainDisplay = !fb && !step.render.swapchain;
-	const bool paused = mainDisplay && WoPSP::Overlay(vulkan_,
-		GetCompatibleRenderPass()->Get(vulkan_, RenderPassType::BACKBUFFER, VK_SAMPLE_COUNT_1_BIT), cmd);
+	if (!fb && !step.render.swapchain)
+		WoPSP::Compose(vulkan_, cmd, backbufferImage_, GetCompatibleRenderPass()->Get(vulkan_, RenderPassType::BACKBUFFER, VK_SAMPLE_COUNT_1_BIT), backbuffer_, curFrame);
 #endif
 	vkCmdEndRenderPass(cmd);
-#ifdef WOPLAY_VULKAN_ONLY
-	if (mainDisplay && !paused)
-		WoPSP::Effects(vulkan_, cmd, backbufferImage_, GetCompatibleRenderPass()->Get(vulkan_, RenderPassType::BACKBUFFER, VK_SAMPLE_COUNT_1_BIT), backbuffer_, curFrame);
-#endif
 
 	_dbg_assert_(recordBarrier_.empty());
 

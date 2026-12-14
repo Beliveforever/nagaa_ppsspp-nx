@@ -233,10 +233,14 @@ void EmuScreen::ProcessGameBoot(const Path &filename) {
 		return;
 	}
 	if (System_GetPropertyBool(SYSPROP_APPLET_MODE)) {
+#ifdef WOPLAY_VULKAN_ONLY
+		screenManager()->push(CreateWoPlayPrompt("可用内存不足", "请从完整应用模式启动 WoPlay 后再运行 PSP 游戏。"));
+#else
 		auto di = GetI18NCategory(I18NCat::DIALOG);
 		screenManager()->push(new PromptScreen(gamePath_,
 			"Games cannot be launched in applet mode.\n\nUse title override or a forwarder to give PPSSPP full memory access.",
 			di->T("OK"), ""));
+#endif
 		bootPending_ = false;
 		quit_ = true;
 		return;
@@ -390,6 +394,9 @@ void EmuScreen::ProcessGameBoot(const Path &filename) {
 		return;
 	}
 
+#ifdef WOPLAY_VULKAN_ONLY
+	g_OSD.SetProgressBar("woplay_boot", "正在启动游戏", 0, 0, 0, .35f);
+#else
 	_dbg_assert_(loadingViewVisible_);
 	_dbg_assert_(loadingViewColor_);
 
@@ -397,6 +404,7 @@ void EmuScreen::ProcessGameBoot(const Path &filename) {
 		loadingViewColor_->Divert(0xFFFFFFFF, 0.75f);
 	if (loadingViewVisible_)
 		loadingViewVisible_->Divert(UI::V_VISIBLE, 0.75f);
+#endif
 
 	screenManager()->getDrawContext()->ResetStats();
 
@@ -454,13 +462,21 @@ void EmuScreen::bootComplete() {
 		const std::string prefix = SaveState::GetGamePrefix(g_paramSFO) + "_auto";
 		if (std::string_view(wo_option("resume_on_launch", "false")) == "true" &&
 			File::Exists(SaveState::GenerateSaveSlotPath(prefix, 0, "ppst")) && NetworkAllowSaveState())
-			SaveState::LoadSlot(prefix, 0, &ShowMessageAfterSaveStateAction);
+			SaveState::LoadSlot(prefix, 0, [](SaveState::Status status, std::string_view message, std::string_view metadata) {
+				if (status == SaveState::Status::SUCCESS)
+					g_OSD.Show(OSDType::MESSAGE_SUCCESS, "已读取自动存档", 2.2f, "savestateaction");
+				else
+					ShowMessageAfterSaveStateAction(status, message, metadata);
+			});
 		else
 #endif
 			AutoLoadSaveState();
 	}
 
-#ifndef MOBILE_DEVICE
+#ifdef WOPLAY_VULKAN_ONLY
+	if (!bootIsReset_)
+		g_OSD.Show(OSDType::MESSAGE_INFO, "打开菜单", 4.8f, "woplay_menu");
+#elif !defined(MOBILE_DEVICE)
 	if (g_Config.bFirstRun) {
 		g_OSD.Show(OSDType::MESSAGE_INFO, sc->T("PressESC", "Press ESC to open the pause menu"));
 	}
@@ -500,10 +516,14 @@ void EmuScreen::bootComplete() {
 
 	saveStateSlot_ = SaveState::GetCurrentSlot();
 
+#ifdef WOPLAY_VULKAN_ONLY
+	g_OSD.CancelById("woplay_boot");
+#else
 	if (loadingViewColor_)
 		loadingViewColor_->Divert(0x00FFFFFF, 0.2f);
 	if (loadingViewVisible_)
 		loadingViewVisible_->Divert(UI::V_INVISIBLE, 0.2f);
+#endif
 
 	std::string gameID = g_paramSFO.GetValueString("DISC_ID");
 	g_Config.TimeTracker().Start(gameID);
@@ -1035,6 +1055,10 @@ void EmuScreen::ProcessVKey(VirtKey virtKey, bool down) {
 		if (down) {
 			if (!bootPending_) {
 				std::string confirmExitMessage = GetConfirmExitMessage();
+#ifdef WOPLAY_VULKAN_ONLY
+				screenManager()->push(CreateWoPlayPrompt("退出游戏", confirmExitMessage.empty() ?
+					"退出当前游戏并返回 WoPlay？" : confirmExitMessage, [] { System_ExitApp(); }));
+#else
 				if (!confirmExitMessage.empty()) {
 					auto di = GetI18NCategory(I18NCat::DIALOG);
 					auto mm = GetI18NCategory(I18NCat::MAINMENU);
@@ -1048,6 +1072,7 @@ void EmuScreen::ProcessVKey(VirtKey virtKey, bool down) {
 				} else {
 					System_ExitApp();
 				}
+#endif
 			}
 		}
 		break;
@@ -1126,11 +1151,17 @@ void EmuScreen::ProcessVKey(VirtKey virtKey, bool down) {
 				if (g_Config.bConfirmLoadState) {
 					std::string prefix = SaveState::GetGamePrefix(g_paramSFO);
 					int slot = g_Config.iCurrentStateSlot;
+#ifdef WOPLAY_VULKAN_ONLY
+					screenManager()->push(CreateWoPlayPrompt("读取存档", "读取档位 " + std::to_string(slot + 1) + " 将替换当前进度。", [prefix, slot] {
+						SaveState::LoadSlot(prefix, slot, &ShowMessageAfterSaveStateAction);
+					}));
+#else
 					screenManager()->push(new LoadStateConfirmScreen(prefix, slot, [prefix, slot](bool result) {
 						if (result) {
 							SaveState::LoadSlot(prefix, slot, &ShowMessageAfterSaveStateAction);
 						}
 					}));
+#endif
 				} else {
 					SaveState::LoadSlot(SaveState::GetGamePrefix(g_paramSFO), g_Config.iCurrentStateSlot, &ShowMessageAfterSaveStateAction);
 				}
@@ -1427,6 +1458,7 @@ void EmuScreen::CreateViews() {
 		chatMenu_->SetVisibility(UI::V_GONE);
 	}
 
+#ifndef WOPLAY_VULKAN_ONLY
 	saveStatePreview_ = new AsyncImageFileView(Path(), IS_FIXED, new AnchorLayoutParams(bounds.centerX(), 100, NONE, NONE, Centering::Both));
 	saveStatePreview_->SetFixedSize(160, 90);
 	saveStatePreview_->SetColor(0x90FFFFFF);
@@ -1478,6 +1510,7 @@ void EmuScreen::CreateViews() {
 	});
 	// Will become visible along with the loadingView.
 	loadingBG->SetVisibility(V_INVISIBLE);
+#endif
 }
 
 void EmuScreen::deviceLost() {
@@ -1571,6 +1604,17 @@ void EmuScreen::update() {
 	}
 
 	// Only once a savestate operation has taken a while, or it'd flash up on every quick save.
+#ifdef WOPLAY_VULKAN_ONLY
+	if (SaveState::IsBusy()) {
+		if (saveStateBusySince_ < 0.0) {
+			saveStateBusySince_ = time_now_d();
+			g_OSD.SetProgressBar("woplay_state", "正在处理存档", 0, 0, 0, .25f);
+		}
+	} else if (saveStateBusySince_ >= 0.0) {
+		saveStateBusySince_ = -1.0;
+		g_OSD.CancelById("woplay_state");
+	}
+#else
 	if (SaveState::IsBusy()) {
 		if (saveStateBusySince_ < 0.0) {
 			saveStateBusySince_ = time_now_d();
@@ -1580,6 +1624,7 @@ void EmuScreen::update() {
 	}
 	const bool showSaveStateSpinner = saveStateBusySince_ >= 0.0 && time_now_d() - saveStateBusySince_ > 0.25 && loadingSpinner_->GetVisibility() != V_VISIBLE;
 	saveStateSpinner_->SetVisibility(showSaveStateSpinner ? V_VISIBLE : V_GONE);
+#endif
 
 	resumeButton_->SetVisibility(coreState == CoreState::CORE_RUNTIME_ERROR && Memory::MemFault_MayBeResumable() ? V_VISIBLE : V_GONE);
 	resetButton_->SetVisibility(coreState == CoreState::CORE_RUNTIME_ERROR ? V_VISIBLE : V_GONE);
@@ -1630,6 +1675,10 @@ void EmuScreen::update() {
 	}
 
 	if (!errorMessage_.empty()) {
+#ifdef WOPLAY_VULKAN_ONLY
+		g_OSD.CancelById("woplay_boot");
+		screenManager()->push(CreateWoPlayPrompt("无法启动游戏", gamePath_.GetFilename() + "\n" + errorMessage_));
+#else
 		auto err = GetI18NCategory(I18NCat::ERRORS);
 		auto di = GetI18NCategory(I18NCat::DIALOG);
 		std::string errLoadingFile = GetFriendlyPath(gamePath_) + "\n\n";
@@ -1639,6 +1688,7 @@ void EmuScreen::update() {
 
 		// Can't really use the MessagePopupScreen here because we don't have a good looking background.
 		screenManager()->push(new PromptScreen(gamePath_, errLoadingFile, di->T("OK"), ""));
+#endif
 		errorMessage_.clear();
 		quit_ = true;
 		return;
@@ -2143,8 +2193,10 @@ bool EmuScreen::hasVisibleUI() {
 	if (imposeHome_->IsVisible())
 		return true;
 	// Regular but uncommon UI.
+#ifndef WOPLAY_VULKAN_ONLY
 	if (saveStatePreview_->GetVisibility() != UI::V_GONE || loadingSpinner_->GetVisibility() == UI::V_VISIBLE || saveStateSpinner_->GetVisibility() == UI::V_VISIBLE)
 		return true;
+#endif
 	if (!g_OSD.IsEmpty() || g_Config.bShowTouchControls || g_Config.iShowStatusFlags != 0)
 		return true;
 	DisplayLayoutConfig &config = g_Config.GetDisplayLayoutConfig(GetDeviceOrientation());

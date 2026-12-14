@@ -141,6 +141,9 @@ extern "C" void psp_effects_draw(VkPhysicalDevice gpu, VkDevice dev, VkQueue que
 			return;
 		}
 	}
+	// Replace the game's open pass with the filtered one. The caller draws
+	// notifications last, so the selected shader cannot tint the UI.
+	vkCmdEndRenderPass(cmd);
 	TransitionImage(cmd, image, 1, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
 		VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
 	TransitionImage(cmd, src.image, 1, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
@@ -183,5 +186,4 @@ extern "C" void psp_effects_draw(VkPhysicalDevice gpu, VkDevice dev, VkQueue que
 		.5f * std::min(1.f, ratio), .5f * std::min(1.f, 1.f / ratio)};
 	vkCmdPushConstants(cmd, fx.pipelineLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(params), &params);
 	vkCmdDraw(cmd, 3, 1, 0, 0);
-	vkCmdEndRenderPass(cmd);
 }

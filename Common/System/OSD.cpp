@@ -53,6 +53,25 @@ float OnScreenDisplay::IngameAlpha() const {
 	return saturatef(1.0f - ((float)timeSinceNudge - 0.1f) * 4.0f);
 }
 
+#ifdef WOPLAY_VULKAN_ONLY
+// Touch arrives after presentation. A new message may have displaced this one.
+void OnScreenDisplay::ClickMatchingEntry(std::string_view id, double startTime, double now) {
+	std::function<void()> callback;
+	{
+		std::lock_guard<std::mutex> guard(mutex_);
+		for (auto &entry : entries_) {
+			if (entry.startTime != startTime || id != entry.id || entry.endTime <= now)
+				continue;
+			callback = entry.clickCallback;
+			if (!callback)
+				entry.endTime = std::min(now + FadeoutTime(), entry.endTime);
+			break;
+		}
+	}
+	if (callback) callback();
+}
+#endif
+
 void OnScreenDisplay::ClickEntry(size_t index, double now) {
 	std::lock_guard<std::mutex> guard(mutex_);
 	if (index < entries_.size() && entries_[index].type != OSDType::ACHIEVEMENT_CHALLENGE_INDICATOR) {

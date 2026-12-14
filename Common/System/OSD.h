@@ -122,6 +122,9 @@ public:
 
 	// TODO: Use something more stable than the index.
 	void ClickEntry(size_t index, double now);
+#ifdef WOPLAY_VULKAN_ONLY
+	void ClickMatchingEntry(std::string_view id, double startTime, double now);
+#endif
 
 	static float FadeinTime() { return 0.1f; }
 	static float FadeoutTime() { return 0.25f; }
