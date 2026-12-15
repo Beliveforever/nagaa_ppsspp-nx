@@ -13,7 +13,7 @@ tabs = []
 for group, body in re.findall(r'static const std::vector<std::string_view> (\w+)\{(.*?)\};', launcher, re.S):
     options = []
     for key in re.findall(r'"([^"]+)"', body):
-        if key in ("RewindSnapshotInterval", "GraphicsBackend"):
+        if key in ("RewindSnapshotInterval", "GraphicsBackend", "AutoLoadSaveState"):
             continue
         declaration = re.search(r'ConfigSetting\("' + key + r'",[^\n]+(?:\n\s*\.[^\n]+)*', config)
         if not declaration:
@@ -57,7 +57,7 @@ tabs[0]["sections"][0]["options"].append(dict(key="WoPlay/LegacyStateGroup", lab
         [("manual","手动存档"),("cycle","循环存档"),("resume","继续游戏存档")]]))
 # WoPlay-native actions and bindings are not PPSSPP INI entries.
 labels = {
-    "通用": "启动时读取 即时存档栏位数 撤销存档 读档前确认 截图模式 使用PNG截图 启用金手指 启用插件 精确报告剩余空间 读取旧版即时存档",
+    "通用": "即时存档栏位数 撤销存档 读档前确认 截图模式 使用PNG截图 启用金手指 启用插件 精确报告剩余空间 读取旧版即时存档",
     "处理器": "处理器核心 CPU频率 快速内存 I/O时序",
     "图形": "内部渲染分辨率 多重采样 垂直同步 低延迟显示 并行帧数 跳帧 自动跳帧 重复帧 纹理过滤 智能2D过滤 各向异性过滤 LSFG补帧 LSFG性能模式",
     "纹理": "纹理放大倍数 纹理放大算法 去除色阶 纹理替换 替换纹理加载速度",
@@ -84,7 +84,6 @@ for tab in tabs:
         tab["pausePage"] = "display"
 tabs[0]["sections"][0]["options"][:0] = [
     dict(key="save_on_exit", label="退出时自动存档", type="bool", default=True),
-    dict(key="resume_on_launch", label="启动时继续自动存档", type="bool", default=False),
 ]
 tabs[2]["sections"][0]["options"].append(dict(
     key="Graphics/PrecompilePipelinesOnBoot", label="启动时预编译管线", type="enum", default="False",

@@ -13,57 +13,6 @@
               "default": true
             },
             {
-              "key": "resume_on_launch",
-              "label": "启动时继续自动存档",
-              "type": "bool",
-              "default": false
-            },
-            {
-              "key": "General/AutoLoadSaveState",
-              "label": "启动时读取",
-              "type": "enum",
-              "choices": [
-                {
-                  "value": "@native",
-                  "label": "核心默认"
-                },
-                {
-                  "value": "0",
-                  "label": "Off"
-                },
-                {
-                  "value": "1",
-                  "label": "Oldest Save"
-                },
-                {
-                  "value": "2",
-                  "label": "Newest Save"
-                },
-                {
-                  "value": "3",
-                  "label": "Slot 1"
-                },
-                {
-                  "value": "4",
-                  "label": "Slot 2"
-                },
-                {
-                  "value": "5",
-                  "label": "Slot 3"
-                },
-                {
-                  "value": "6",
-                  "label": "Slot 4"
-                },
-                {
-                  "value": "7",
-                  "label": "Slot 5"
-                }
-              ],
-              "default": "@native",
-              "menu_stepper": true
-            },
-            {
               "key": "General/SaveStateSlotCount",
               "label": "即时存档栏位数",
               "type": "int",

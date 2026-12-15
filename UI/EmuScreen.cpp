@@ -460,7 +460,7 @@ void EmuScreen::bootComplete() {
 		// Don't auto-load savestates in hardcore mode.
 #ifdef WOPLAY_VULKAN_ONLY
 		const std::string prefix = SaveState::GetGamePrefix(g_paramSFO) + "_auto";
-		if (std::string_view(wo_option("resume_on_launch", "false")) == "true" &&
+		if (std::string_view(wo_option("resume_on_launch", "never")) == "always" &&
 			File::Exists(SaveState::GenerateSaveSlotPath(prefix, 0, "ppst")) && NetworkAllowSaveState())
 			SaveState::LoadSlot(prefix, 0, [](SaveState::Status status, std::string_view message, std::string_view metadata) {
 				if (status == SaveState::Status::SUCCESS)
@@ -468,9 +468,9 @@ void EmuScreen::bootComplete() {
 				else
 					ShowMessageAfterSaveStateAction(status, message, metadata);
 			});
-		else
+#else
+		AutoLoadSaveState();
 #endif
-			AutoLoadSaveState();
 	}
 
 #ifdef WOPLAY_VULKAN_ONLY

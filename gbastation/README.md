@@ -17,7 +17,7 @@ Use the layout with GBAStationEX, mesa-switch, woplay-mgba, woplay-snes9x and wo
 ```bash
 export SWITCH_MESA_PREFIX="$PWD/../mesa-switch/mesa-unified-install-26.3.1/opt/devkitpro/portlibs/switch"
 WOPLAY_SWITCH_MODULE=ON WOPLAY_LOCAL_MESA=1 bash scripts/build-switch.sh
-python -B ../GBAStationEX/tools/cores/native/package.py . switch build-woplay-switch/PPSSPP.nro ../release/switch/modules/ppsspp/ppsspp-1.1.6-switch.zip
+python -B ../GBAStationEX/tools/cores/native/package.py . switch build-woplay-switch/PPSSPP.nro ../release/switch/modules/ppsspp/ppsspp-1.1.7-switch.zip
 ```
 
 The script builds the shared menu in build-woplay-menu before linking the emulator. Rebuild that target after changing the shared SDK or a postprocessing shader. The menu object exports only the bridge functions because PPSSPP links its own ImGui and glslang. The hardware build uses the regular PSP memory map. WOPLAY_EDEN_TEST is intended only for emulator tests and does not provide missing GPU instructions in the test emulator.
@@ -31,8 +31,14 @@ Point WOPLAY_PSP_RUNTIME to a clean, extracted Windows PPSSPP module containing 
 ```bash
 cmake -S gbastation/windows -B build-woplay-host-windows -G Ninja -DCMAKE_BUILD_TYPE=Release -DWOPLAY_PSP_RUNTIME="$WOPLAY_PSP_RUNTIME"
 cmake --build build-woplay-host-windows --target woplay-ppsspp woplay-ppsspp-launcher
-python -B gbastation/windows/package.py "$WOPLAY_PSP_RUNTIME" build-woplay-host-windows ../release/windows-x64/modules/ppsspp/ppsspp-1.1.6-windows-x64.zip
+python -B gbastation/windows/package.py "$WOPLAY_PSP_RUNTIME" build-woplay-host-windows ../release/windows-x64/modules/ppsspp/ppsspp-1.1.7-windows-x64.zip
 ```
+
+## Switch automatic resume
+
+The shared WoPlay pause menu stores `resume_on_launch` outside the typed module settings. Keep this key and PPSSPP's `General/AutoLoadSaveState` out of the generated Switch schema. Use the matching GBAStationEX native menu and host sources with `gbastation/psp_resume.hpp` when building the module.
+
+A game inherits the global choice until the user sets a game override. The host reads `always` or `true` to load the automatic slot and `never` or `false` to start fresh. New choices are stored as strings. With neither choice set, games start fresh. The `save_on_exit` switch independently controls writing the automatic slot.
 
 ## Check a candidate
 
