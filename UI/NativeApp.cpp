@@ -838,9 +838,9 @@ void NativeInit(int argc, const char *argv[], const CommandLineOptions &cmdLineO
 	// Note that if we don't have storage permission here, loading the config will
 	// fail and it will be set to the default. Later, we load again when we get permission.
 	g_Config.Load(cmdLineOptions.configFilename.c_str(), cmdLineOptions.controlsConfigFilename.c_str());
-#ifdef WOPLAY_VULKAN_ONLY
+#ifdef WOPLAY_SWITCH_MODULE
 	g_Config.ApplyWoPlayOptions();
-	g_Config.iGPUBackend = (int)GPUBackend::VULKAN;
+	g_Config.iGPUBackend = (int)GPUBackend::DEKO3D;
 #endif
 	System_Notify(SystemNotification::CONFIG_LOADED);
 
@@ -1578,7 +1578,7 @@ void NativeFrame(GraphicsContext *graphicsContext) {
 		}
 
 		// All actual rendering (and also emulation) happens in this render() call.
-#ifdef WOPLAY_VULKAN_ONLY
+#ifdef WOPLAY_SWITCH_MODULE
 		renderFlags = g_screenManager->Render([]() {});
 #else
 		renderFlags = g_screenManager->Render([]() {

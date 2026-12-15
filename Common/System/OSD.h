@@ -122,7 +122,7 @@ public:
 
 	// TODO: Use something more stable than the index.
 	void ClickEntry(size_t index, double now);
-#ifdef WOPLAY_VULKAN_ONLY
+#ifdef WOPLAY_SWITCH_MODULE
 	void ClickMatchingEntry(std::string_view id, double startTime, double now);
 #endif
 

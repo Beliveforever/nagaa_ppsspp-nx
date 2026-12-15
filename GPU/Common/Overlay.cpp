@@ -160,7 +160,7 @@ static void ScanOverlays(std::vector<OverlayInfo> *out) {
 	out->clear();
 	const Path root = GetSysDirectory(DIRECTORY_CUSTOM_OVERLAYS);
 	ScanOverlayFolder(root, "", 0, out);
-#ifdef WOPLAY_VULKAN_ONLY
+#ifdef WOPLAY_SWITCH_MODULE
 	const Path shared("sdmc:/WoPlay/overlays");
 	ScanOverlayFolder(shared, "woplay/", 0, out);
 	ScanOverlayFolder(shared / "psp", "woplay/psp/", 4, out);

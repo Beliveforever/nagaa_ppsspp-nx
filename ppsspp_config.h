@@ -127,7 +127,7 @@
 #endif
 
 // Windows ARM/ARM64, Windows UWP (all) and the iOS app don't do GL at all. The iOS libretro core still does.
-#if defined(WOPLAY_VULKAN_ONLY)
+#if defined(WOPLAY_SWITCH_MODULE)
 #elif PPSSPP_PLATFORM(WINDOWS)
 #if PPSSPP_ARCH(ARM64) || PPSSPP_ARCH(ARM) || PPSSPP_PLATFORM(UWP)
 // No GL

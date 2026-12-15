@@ -885,9 +885,6 @@ void VulkanRenderManager::CompileThreadFunc() {
 void VulkanRenderManager::RenderThreadFunc() {
 	SetCurrentThreadAffinity(ThreadAffinityRole::RENDER);
 	SetCurrentThreadName("VulkanRenderMan");
-#ifdef WOPLAY_VULKAN_ONLY
-	WoPlayLogThreadAffinity("Vulkan render");
-#endif
 	while (true) {
 		_dbg_assert_(useRenderThread_);
 
@@ -912,10 +909,6 @@ void VulkanRenderManager::RenderThreadFunc() {
 		}
 
 		Run(*task);
-#ifdef WOPLAY_VULKAN_ONLY
-		if (task->runType == VKRRunType::PRESENT)
-			WoPlaySampleThreadCPU("Vulkan render");
-#endif
 		delete task;
 	}
 

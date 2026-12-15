@@ -109,7 +109,7 @@ void EmuThread_Join(GraphicsContext *graphicsContext, std::thread &emuThread) {
 
 bool RunMainLoop(GraphicsContext *graphicsContext, Application *application, std::function<bool(GraphicsContext *)> frame) {
 	SetCurrentThreadAffinity(ThreadAffinityRole::EMULATION);
-#ifdef WOPLAY_VULKAN_ONLY
+#ifdef WOPLAY_SWITCH_MODULE
 	WoPlayLogThreadAffinity("PSP CPU");
 #endif
 	// This is the main loop for graphics context that handle their own threading.
@@ -120,7 +120,7 @@ bool RunMainLoop(GraphicsContext *graphicsContext, Application *application, std
 	g_inLoop = true;
 
 	while (frame(graphicsContext)) {
-#ifdef WOPLAY_VULKAN_ONLY
+#ifdef WOPLAY_SWITCH_MODULE
 		WoPlaySampleThreadCPU("PSP CPU");
 #endif
 	}

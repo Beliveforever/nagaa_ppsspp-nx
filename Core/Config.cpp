@@ -666,11 +666,7 @@ static int DefaultGPUBackend() {
 #if PPSSPP_PLATFORM(UWP)
 	return (int)GPUBackend::DIRECT3D11;
 #elif PPSSPP_PLATFORM(SWITCH)
-	#ifdef WOPLAY_VULKAN_ONLY
-	return (int)GPUBackend::VULKAN;
-#else
 	return (int)GPUBackend::DEKO3D;
-#endif
 #elif PPSSPP_PLATFORM(WINDOWS)
 	// On Win10, there's a good chance Vulkan will work by default.
 	if (IsWin10OrHigher()) {
@@ -793,8 +789,8 @@ bool Config::IsBackendEnabled(GPUBackend backend) {
 	if (backend != GPUBackend::DIRECT3D11)
 		return false;
 #elif PPSSPP_PLATFORM(SWITCH)
-	#ifdef WOPLAY_VULKAN_ONLY
-	if (backend != GPUBackend::VULKAN)
+	#ifdef WOPLAY_SWITCH_MODULE
+	if (backend != GPUBackend::DEKO3D)
 		return false;
 #endif
 	if (backend != GPUBackend::OPENGL && backend != GPUBackend::VULKAN && backend != GPUBackend::ZINK && backend != GPUBackend::DEKO3D)
@@ -1158,7 +1154,7 @@ static constexpr ConfigSetting graphicsSettings[] = {
 	ConfigSetting("MultiThreading", SETTING(g_Config, bRenderMultiThreading), true, CfgFlag::DEFAULT)
 		.Label(I18NCat::DEVELOPER, "Multi-threaded rendering"),
 
-#ifdef WOPLAY_VULKAN_ONLY
+#ifdef WOPLAY_SWITCH_MODULE
 	ConfigSetting("PrecompilePipelinesOnBoot", SETTING(g_Config, bWoPlayPrecompilePipelines), false, CfgFlag::PER_GAME),
 #endif
 	ConfigSetting("ShaderCache", SETTING(g_Config, bShaderCache), true, CfgFlag::DEFAULT)
@@ -2595,6 +2591,13 @@ bool Config::SaveGameConfig(const std::string &gameId, std::string_view titleFor
 #include "native_game.h"
 static std::map<std::string,std::string> woApplied;
 static std::map<std::string,bool> woOverridden;
+// Capture the actual native value before applying WoPlay overrides. The menu
+// receives a stable copy and never reads emulated state from its worker.
+static std::map<std::string,std::string> woNative;
+extern "C" const char *psp_native_option(const char *key) {
+	const auto it = woNative.find(key);
+	return it == woNative.end() ? "" : it->second.c_str();
+}
 static void CommitWoPlayOptions(Config& config) {
     if(woApplied.empty())return;
     for(const auto& ref:config.GetSettings()) {
@@ -2613,6 +2616,12 @@ void Config::ApplyWoPlayOptions() {
         const auto key = std::string(ref.section) + "/" + std::string(ref.setting->IniKey());
         const char *value = wo_option(key.c_str(), nullptr);
         if(!value)continue;
+        if(!woOverridden.count(key)){
+            Section loaded(ref.section);
+            ref.setting->WriteToIniSection(ref.block,&loaded);
+            std::string original;
+            if(loaded.Get(ref.setting->IniKey(),&original))woNative[key]=original;
+        }
         if(*value && std::string_view(value)!="@native"){
             Section section(ref.section);
             section.Set(ref.setting->IniKey(),std::string_view(value));
@@ -2620,7 +2629,12 @@ void Config::ApplyWoPlayOptions() {
             woOverridden[key] = true;
         } else if (woOverridden.erase(key)) {
             // Returning to the native default must undo a live WoPlay override.
-            ref.setting->ReadFromIniSection(ref.block, nullptr, true);
+            Section loaded(ref.section);
+            const auto native = woNative.find(key);
+            if(native != woNative.end()) {
+                loaded.Set(ref.setting->IniKey(),std::string_view(native->second));
+                ref.setting->ReadFromIniSection(ref.block,&loaded,false);
+            } else ref.setting->ReadFromIniSection(ref.block,nullptr,true);
         }
         Section current(ref.section);
         ref.setting->WriteToIniSection(ref.block,&current);

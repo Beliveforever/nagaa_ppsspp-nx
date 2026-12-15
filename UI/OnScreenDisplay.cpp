@@ -19,7 +19,7 @@
 
 #include "Common/TimeUtil.h"
 #include "Core/Config.h"
-#ifdef WOPLAY_VULKAN_ONLY
+#ifdef WOPLAY_SWITCH_MODULE
 #include "gbastation/switch/PauseBridge.h"
 #endif
 
@@ -114,7 +114,7 @@ static void RenderLeaderboardTracker(UIContext &dc, const Bounds &bounds, const 
 }
 
 void OnScreenMessagesView::Draw(UIContext &dc) {
-#ifdef WOPLAY_VULKAN_ONLY
+#ifdef WOPLAY_SWITCH_MODULE
 	// WoPlay draws the same queue after post-processing.
 	return;
 #endif
@@ -383,7 +383,7 @@ std::string OnScreenMessagesView::DescribeText() const {
 
 // Asynchronous!
 bool OnScreenMessagesView::Dismiss(float x, float y) {
-#ifdef WOPLAY_VULKAN_ONLY
+#ifdef WOPLAY_SWITCH_MODULE
 	return bounds_.w > 0 && bounds_.h > 0 &&
 		WoPSP::DismissNotice((x - bounds_.x) / bounds_.w, (y - bounds_.y) / bounds_.h);
 #endif

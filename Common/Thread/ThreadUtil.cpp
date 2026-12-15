@@ -55,7 +55,7 @@ void RegisterAttachDetach(AttachDetachFunc attach, AttachDetachFunc detach) {
 }
 
 #if PPSSPP_PLATFORM(SWITCH)
-#ifdef WOPLAY_VULKAN_ONLY
+#ifdef WOPLAY_SWITCH_MODULE
 static std::atomic<u32> childMask{0};
 
 // libnx and driver helpers can start before a PPSSPP thread role is assigned.
@@ -92,7 +92,7 @@ static Result SetSwitchAffinity(int ideal, u32 mask) {
 #endif
 
 static uint32_t SwitchProcessCoreMask() {
-#ifdef WOPLAY_VULKAN_ONLY
+#ifdef WOPLAY_SWITCH_MODULE
 	static const u32 allowed = []() -> u32 {
 		// Resolve process capabilities independently of the HBL thread's pin.
 		uint64_t mask = 0;
@@ -144,7 +144,7 @@ static uint32_t SwitchThreeCoreMask(uint32_t processMask) {
 	return mask;
 }
 
-#if defined(__SWITCH2__) || defined(WOPLAY_VULKAN_ONLY)
+#if defined(__SWITCH2__) || defined(WOPLAY_SWITCH_MODULE)
 // The lowest priority the process may use: kaiHEN's host title refuses the Switch's 63.
 static int SwitchLowestPriority() {
 	static const int lowest = [] {
@@ -158,7 +158,7 @@ static int SwitchLowestPriority() {
 #endif
 #endif
 
-#ifdef WOPLAY_VULKAN_ONLY
+#ifdef WOPLAY_SWITCH_MODULE
 // Measure time charged to this thread, not system-wide load from an overlay.
 // Stop after three windows. No extra sampler thread or per-frame SVC calls.
 void WoPlaySampleThreadCPU(const char *role) {
@@ -293,7 +293,7 @@ void SetCurrentThreadAffinity(ThreadAffinityRole role) {
 		affinityMask = processMask;
 		idealCore = -1;
 	}
-#ifdef WOPLAY_VULKAN_ONLY
+#ifdef WOPLAY_SWITCH_MODULE
 	if (role == ThreadAffinityRole::PROCESS)
 		childMask.store(processMask, std::memory_order_relaxed);
 	const Result rc = SetSwitchAffinity(idealCore, affinityMask);
@@ -311,7 +311,7 @@ void SetCurrentThreadAffinity(ThreadAffinityRole role) {
 	}
 #endif
 	if (priority >= 0) {
-#if defined(__SWITCH2__) || defined(WOPLAY_VULKAN_ONLY)
+#if defined(__SWITCH2__) || defined(WOPLAY_SWITCH_MODULE)
 		priority = priority > SwitchLowestPriority() ? SwitchLowestPriority() : priority;
 #endif
 		svcSetThreadPriority(CUR_THREAD_HANDLE, priority);

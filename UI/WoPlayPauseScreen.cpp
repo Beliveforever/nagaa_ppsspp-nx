@@ -854,7 +854,7 @@ void WoPlayPauseScreen::OpenSettings(std::string title, I18NCat cat, const std::
 	build(layer.page.get());
 	if (cat == I18NCat::GRAPHICS && settings_.empty()) {
 		layer.page->Link("Display layout & effects", I18NCat::GRAPHICS, [this](SettingsPage *page) { LayoutSettings(page); });
-		layer.page->Header(SettingText::Raw("Vulkan"));
+		layer.page->Header(SettingText::Raw("deko3d"));
 		layer.page->Setting(&g_Config.bRenderMultiThreading).OnChange([this](UI::EventParams &) { RestartOrDo({}); });
 		layer.page->Setting(&g_Config.bShaderCache).OnChange([this](UI::EventParams &) { RestartOrDo({}); });
 		layer.page->Bool(&g_Config.bWoPlayPrecompilePipelines, SettingText(I18NCat::GRAPHICS, "Precompile pipelines on boot",

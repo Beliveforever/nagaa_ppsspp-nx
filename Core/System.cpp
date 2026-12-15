@@ -106,7 +106,7 @@ static FileLoader *g_loadedFile;
 // For background loading thread.
 static std::mutex loadingLock;
 static std::thread g_loadingThread;
-#ifdef WOPLAY_VULKAN_ONLY
+#ifdef WOPLAY_SWITCH_MODULE
 static double g_bootStarted;
 #endif
 
@@ -881,7 +881,7 @@ bool PSP_InitStart(const CoreParameter &coreParam) {
 	std::string *errorString = &g_CoreParameter.errorString;
 
 	INFO_LOG(Log::Loader, "Starting loader thread...");
-#ifdef WOPLAY_VULKAN_ONLY
+#ifdef WOPLAY_SWITCH_MODULE
 	g_bootStarted = time_now_d();
 #endif
 
@@ -964,7 +964,7 @@ bool PSP_InitStart(const CoreParameter &coreParam) {
 			return;
 		}
 
-#ifdef WOPLAY_VULKAN_ONLY
+#ifdef WOPLAY_SWITCH_MODULE
 		INFO_LOG(Log::Boot, "PSP ISO and CPU loaded in %.1f ms (CPU core=%d).", (time_now_d() - g_bootStarted) * 1000.0, (int)g_CoreParameter.cpuCore);
 #endif
 		// The GPU is created by PSP_InitUpdate, on the thread that owns the graphics device.
@@ -1002,7 +1002,7 @@ BootState PSP_InitUpdate(std::string *error_string) {
 
 	g_bootState = BootState::Complete;
 	Core_NotifyLifecycle(CoreLifecycle::START_COMPLETE);
-#ifdef WOPLAY_VULKAN_ONLY
+#ifdef WOPLAY_SWITCH_MODULE
 	INFO_LOG(Log::Boot, "PSP boot complete in %.1f ms.", (time_now_d() - g_bootStarted) * 1000.0);
 #endif
 #ifdef WOPLAY_SWITCH_MODULE

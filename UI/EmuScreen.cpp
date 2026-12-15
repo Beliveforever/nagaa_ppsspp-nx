@@ -85,7 +85,7 @@ using namespace std::placeholders;
 #include "UI/BackgroundAudio.h"
 #include "UI/GamepadEmu.h"
 #include "UI/PauseScreen.h"
-#ifdef WOPLAY_VULKAN_ONLY
+#ifdef WOPLAY_SWITCH_MODULE
 #include "UI/WoPlayPauseScreen.h"
 #include "gbastation/switch/PauseBridge.h"
 #include "native_game.h"
@@ -233,7 +233,7 @@ void EmuScreen::ProcessGameBoot(const Path &filename) {
 		return;
 	}
 	if (System_GetPropertyBool(SYSPROP_APPLET_MODE)) {
-#ifdef WOPLAY_VULKAN_ONLY
+#ifdef WOPLAY_SWITCH_MODULE
 		screenManager()->push(CreateWoPlayPrompt("可用内存不足", "请从完整应用模式启动 WoPlay 后再运行 PSP 游戏。"));
 #else
 		auto di = GetI18NCategory(I18NCat::DIALOG);
@@ -394,7 +394,7 @@ void EmuScreen::ProcessGameBoot(const Path &filename) {
 		return;
 	}
 
-#ifdef WOPLAY_VULKAN_ONLY
+#ifdef WOPLAY_SWITCH_MODULE
 	g_OSD.SetProgressBar("woplay_boot", "正在启动游戏", 0, 0, 0, .35f);
 #else
 	_dbg_assert_(loadingViewVisible_);
@@ -444,21 +444,21 @@ void EmuScreen::bootComplete() {
 	}
 
 	UpdateUIState(UISTATE_INGAME);
-#if defined(PPSSPP_SWITCH_SDL_LAUNCHER)
+#if defined(PPSSPP_SWITCH_SDL_LAUNCHER) && !defined(WOPLAY_SWITCH_MODULE)
 	SwitchLauncher::RecordLaunch(PSP_CoreParameter().fileToStart);
 #endif
 	System_Notify(SystemNotification::BOOT_DONE);
 	System_Notify(SystemNotification::DISASSEMBLY);
 
 	NOTICE_LOG(Log::Boot, "Booted %s...", PSP_CoreParameter().fileToStart.c_str());
-#ifdef WOPLAY_VULKAN_ONLY
+#ifdef WOPLAY_SWITCH_MODULE
 	WoPSP::ApplyBindings();
 	g_Config.bRunBehindPauseMenu = false;
 	WoPSP::ReloadEffects();
 #endif
 	if (!Achievements::HardcoreModeActive() && !bootIsReset_) {
 		// Don't auto-load savestates in hardcore mode.
-#ifdef WOPLAY_VULKAN_ONLY
+#ifdef WOPLAY_SWITCH_MODULE
 		const std::string prefix = SaveState::GetGamePrefix(g_paramSFO) + "_auto";
 		if (std::string_view(wo_option("resume_on_launch", "never")) == "always" &&
 			File::Exists(SaveState::GenerateSaveSlotPath(prefix, 0, "ppst")) && NetworkAllowSaveState())
@@ -473,7 +473,7 @@ void EmuScreen::bootComplete() {
 #endif
 	}
 
-#ifdef WOPLAY_VULKAN_ONLY
+#ifdef WOPLAY_SWITCH_MODULE
 	if (!bootIsReset_)
 		g_OSD.Show(OSDType::MESSAGE_INFO, "打开菜单", 4.8f, "woplay_menu");
 #elif !defined(MOBILE_DEVICE)
@@ -516,7 +516,7 @@ void EmuScreen::bootComplete() {
 
 	saveStateSlot_ = SaveState::GetCurrentSlot();
 
-#ifdef WOPLAY_VULKAN_ONLY
+#ifdef WOPLAY_SWITCH_MODULE
 	g_OSD.CancelById("woplay_boot");
 #else
 	if (loadingViewColor_)
@@ -630,7 +630,7 @@ void EmuScreen::focusChanged(ScreenFocusChange focusChange) {
 }
 
 void EmuScreen::OpenPauseMenu() {
-#ifdef WOPLAY_VULKAN_ONLY
+#ifdef WOPLAY_SWITCH_MODULE
 	screenManager()->push(CreateWoPlayPauseScreen(gamePath_, bootPending_));
 #else
 	screenManager()->push(new GamePauseScreen(gamePath_, bootPending_));
@@ -1055,7 +1055,7 @@ void EmuScreen::ProcessVKey(VirtKey virtKey, bool down) {
 		if (down) {
 			if (!bootPending_) {
 				std::string confirmExitMessage = GetConfirmExitMessage();
-#ifdef WOPLAY_VULKAN_ONLY
+#ifdef WOPLAY_SWITCH_MODULE
 				screenManager()->push(CreateWoPlayPrompt("退出游戏", confirmExitMessage.empty() ?
 					"退出当前游戏并返回 WoPlay？" : confirmExitMessage, [] { System_ExitApp(); }));
 #else
@@ -1151,7 +1151,7 @@ void EmuScreen::ProcessVKey(VirtKey virtKey, bool down) {
 				if (g_Config.bConfirmLoadState) {
 					std::string prefix = SaveState::GetGamePrefix(g_paramSFO);
 					int slot = g_Config.iCurrentStateSlot;
-#ifdef WOPLAY_VULKAN_ONLY
+#ifdef WOPLAY_SWITCH_MODULE
 					screenManager()->push(CreateWoPlayPrompt("读取存档", "读取档位 " + std::to_string(slot + 1) + " 将替换当前进度。", [prefix, slot] {
 						SaveState::LoadSlot(prefix, slot, &ShowMessageAfterSaveStateAction);
 					}));
@@ -1458,7 +1458,7 @@ void EmuScreen::CreateViews() {
 		chatMenu_->SetVisibility(UI::V_GONE);
 	}
 
-#ifndef WOPLAY_VULKAN_ONLY
+#ifndef WOPLAY_SWITCH_MODULE
 	saveStatePreview_ = new AsyncImageFileView(Path(), IS_FIXED, new AnchorLayoutParams(bounds.centerX(), 100, NONE, NONE, Centering::Both));
 	saveStatePreview_->SetFixedSize(160, 90);
 	saveStatePreview_->SetColor(0x90FFFFFF);
@@ -1604,7 +1604,7 @@ void EmuScreen::update() {
 	}
 
 	// Only once a savestate operation has taken a while, or it'd flash up on every quick save.
-#ifdef WOPLAY_VULKAN_ONLY
+#ifdef WOPLAY_SWITCH_MODULE
 	if (SaveState::IsBusy()) {
 		if (saveStateBusySince_ < 0.0) {
 			saveStateBusySince_ = time_now_d();
@@ -1675,7 +1675,7 @@ void EmuScreen::update() {
 	}
 
 	if (!errorMessage_.empty()) {
-#ifdef WOPLAY_VULKAN_ONLY
+#ifdef WOPLAY_SWITCH_MODULE
 		g_OSD.CancelById("woplay_boot");
 		screenManager()->push(CreateWoPlayPrompt("无法启动游戏", gamePath_.GetFilename() + "\n" + errorMessage_));
 #else
@@ -1694,7 +1694,7 @@ void EmuScreen::update() {
 		return;
 	}
 
-#ifdef WOPLAY_VULKAN_ONLY
+#ifdef WOPLAY_SWITCH_MODULE
 	if (screenManager()->topScreen() == this && PSP_IsInited() && !bootPending_) {
 		wo_game_frame(1);
 		if (WoPSP::MenuPressed())
@@ -2193,7 +2193,7 @@ bool EmuScreen::hasVisibleUI() {
 	if (imposeHome_->IsVisible())
 		return true;
 	// Regular but uncommon UI.
-#ifndef WOPLAY_VULKAN_ONLY
+#ifndef WOPLAY_SWITCH_MODULE
 	if (saveStatePreview_->GetVisibility() != UI::V_GONE || loadingSpinner_->GetVisibility() == UI::V_VISIBLE || saveStateSpinner_->GetVisibility() == UI::V_VISIBLE)
 		return true;
 #endif

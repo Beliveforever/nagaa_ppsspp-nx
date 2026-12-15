@@ -105,6 +105,8 @@ SDLJoystick *joystick = NULL;
 #include "Common/SwitchSaltyNX.h"
 #if defined(__SWITCH2__)
 #include "Common/nx2_platform.h"
+#endif
+#if defined(__SWITCH2__) || defined(WOPLAY_SWITCH_MODULE)
 #include "Core/Util/RecentFiles.h"
 #endif
 
@@ -146,7 +148,7 @@ extern "C" void __nx_win_init() {
 			if (R_SUCCEEDED(rc)) {
 				rc = viSetLayerScalingMode(&g_switchLayer, ViScalingMode_FitToLayer);
 				if (R_SUCCEEDED(rc)) {
-#ifndef WOPLAY_VULKAN_ONLY
+#ifndef WOPLAY_SWITCH_MODULE
 					s32 maxZ = 0;
 					if (R_SUCCEEDED(viGetZOrderCountMax(&g_switchDisplay, &maxZ)) && maxZ > 0) {
 						viSetLayerZ(&g_switchLayer, maxZ - 1);
@@ -2324,6 +2326,7 @@ void UpdateSDLCursor() {
 #ifdef WOPLAY_SWITCH_MODULE
 #include "native_game.h"
 #include "gbastation/switch/PauseBridge.h"
+extern "C" void woplay_flush_core_logs();
 static int RunWoPlayPSP(int argc, char **argv);
 
 static void WoPlayBootPhase(const char *phase, u64 start) {
@@ -2344,6 +2347,7 @@ int main(int argc, char **argv) {
     wo_game_frame(0);
     wo_finish(code ? "PPSSPP exited with an error" : nullptr);
     WoPSP::RecordHeap("return");
+    woplay_flush_core_logs();
     return code;
 }
 static int RunWoPlayPSP(int argc, char **argv) {
@@ -2413,11 +2417,11 @@ int main(int argc, char *argv[]) {
 	}
 	if (R_SUCCEEDED(socketInitializeDefault())) {
 		g_socketInitialized = true;
-		#ifndef WOPLAY_VULKAN_ONLY
+		#ifndef WOPLAY_SWITCH_MODULE
 		g_nxlinkSocket = nxlinkStdio();
 #endif
 	}
-#if PPSSPP_PLATFORM(SWITCH) && !defined(WOPLAY_VULKAN_ONLY)
+#if PPSSPP_PLATFORM(SWITCH) && !defined(WOPLAY_SWITCH_MODULE)
 	std::string forwarderLaunchError;
 	if (!cmdLineOptions.bootFilenames.empty()) {
 		std::string gamePath;
@@ -2627,7 +2631,7 @@ int main(int argc, char *argv[]) {
 #if PPSSPP_PLATFORM(SWITCH)
 	saltynx_start();
 #endif
-#ifdef WOPLAY_VULKAN_ONLY
+#ifdef WOPLAY_SWITCH_MODULE
 	const u64 initStart = armGetSystemTick();
 	const std::string cachePath = (Path(wo_system_dir()) / "cache").ToString();
 	NativeInit(argc, (const char **)argv, cmdLineOptions, path, external_dir, cachePath.c_str());
@@ -2657,13 +2661,13 @@ int main(int argc, char *argv[]) {
 #endif
 
 #if PPSSPP_PLATFORM(SWITCH)
-#ifndef WOPLAY_VULKAN_ONLY
+#ifndef WOPLAY_SWITCH_MODULE
 	File::CreateFullPath(Path("/switch/ppsspp-nx/lsfg"));
 #endif
 	SwitchLSFG_Configure(g_Config.iGPUBackend == (int)GPUBackend::VULKAN || g_Config.iGPUBackend == (int)GPUBackend::DEKO3D,
 						 g_Config.fSwitchFrameGenerationFlowScale, g_Config.bSwitchFrameGenerationPerformance,
 						 g_Config.iGPUBackend == (int)GPUBackend::DEKO3D);
-#ifndef WOPLAY_VULKAN_ONLY
+#ifndef WOPLAY_SWITCH_MODULE
 	SwitchLibrary::Initialize();
 	if (!forwarderLaunchError.empty())
 		g_OSD.Show(OSDType::MESSAGE_ERROR, "Could not launch game", forwarderLaunchError, 8.0f);
@@ -2757,7 +2761,7 @@ int main(int argc, char *argv[]) {
 			nx2MesaGpuRecover();
 		}
 #endif
-#ifndef WOPLAY_VULKAN_ONLY
+#ifndef WOPLAY_SWITCH_MODULE
 		if (backend == GPUBackend::OPENGL || backend == GPUBackend::ZINK) {
 #if PPSSPP_PLATFORM(SWITCH)
 			setenv("GALLIUM_DRIVER", backend == GPUBackend::ZINK ? "zink" : "nouveau", 1);
@@ -2774,8 +2778,10 @@ int main(int argc, char *argv[]) {
 			windowDesc.data2 = (void *)glContext;
 
 			ctx = new SDLGLGraphicsContext();
+		} else
+#endif
 #if PPSSPP_PLATFORM(SWITCH)
-		} else if (backend == GPUBackend::DEKO3D) {
+		if (backend == GPUBackend::DEKO3D) {
 			SDL_PropertiesID properties = SDL_CreateProperties();
 			SDL_SetStringProperty(properties, SDL_PROP_WINDOW_CREATE_TITLE_STRING, "Initializing deko3d...");
 			SDL_SetNumberProperty(properties, SDL_PROP_WINDOW_CREATE_WIDTH_NUMBER, w);
@@ -2792,9 +2798,10 @@ int main(int argc, char *argv[]) {
 			nx2GpuReleaseForDrako3d();
 #endif
 			ctx = new Deko3DGraphicsContext();
+		} else
 #endif
 #if PPSSPP_PLATFORM(MAC)
-		} else if (backend == GPUBackend::METAL) {
+		if (backend == GPUBackend::METAL) {
 			window = SDL_CreateWindow("Initializing graphics...", w, h, (SDL_WindowFlags)(mode | SDL_WINDOW_METAL | SDL_WINDOW_HIDDEN));
 			if (!window) {
 				*errorMessage = StringFromFormat("Error creating SDL window: %s", SDL_GetError());
@@ -2812,7 +2819,6 @@ int main(int argc, char *argv[]) {
 			windowDesc.data1 = SDL_Metal_GetLayer(metalView);
 			windowDesc.data2 = (void *)window;
 			ctx = new MetalGraphicsContext();
-#endif
 		} else
 #endif
 		{
@@ -2925,8 +2931,8 @@ int main(int argc, char *argv[]) {
 
 	// Initialization can select a fallback after NativeInit set the active backend.
 	SetGPUBackend((GPUBackend)g_Config.iGPUBackend);
-#ifdef WOPLAY_VULKAN_ONLY
-	WoPlayBootPhase("Switch Vulkan initialization", graphicsStart);
+#ifdef WOPLAY_SWITCH_MODULE
+	WoPlayBootPhase("Switch deko3d initialization", graphicsStart);
 	INFO_LOG(Log::System, "Switch render config: threaded=%d inflight=%d cpu=%d fastmem=%d",
 		g_Config.bRenderMultiThreading && g_Config.iInflightFrames != 1, g_Config.iInflightFrames,
 		g_Config.iCpuCore, g_Config.bFastMemory);
@@ -3196,9 +3202,12 @@ int main(int argc, char *argv[]) {
 	const bool quitRequested = g_QuitRequested;
 #endif
 	NativeShutdown();
-#if defined(__SWITCH2__)
+#if defined(__SWITCH2__) || defined(WOPLAY_SWITCH_MODULE)
 	// (global destructors do not run here: the worker would still run when the homebrew loader takes the process back)
 	g_recentFiles.Shutdown();
+#ifdef WOPLAY_SWITCH_MODULE
+	woplay_core_log(2, "HBL", "Recent files worker joined");
+#endif
 #endif
 
 #if PPSSPP_PLATFORM(SWITCH)

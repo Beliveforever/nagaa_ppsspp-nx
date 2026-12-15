@@ -429,7 +429,7 @@ public:
 	bool bReportAccurateFreeStorageSpace;
 	int iBloomHack; //0 = off, 1 = safe, 2 = balanced, 3 = aggressive
 	int iSkipGPUReadbackMode;  // 0 = off, 1 = skip, 2 = to texture
-#ifdef WOPLAY_VULKAN_ONLY
+#ifdef WOPLAY_SWITCH_MODULE
 	bool bWoPlayPrecompilePipelines;
 #endif
 	bool bShaderCache;  // Hidden ini-only setting, useful for debugging shader compile times.

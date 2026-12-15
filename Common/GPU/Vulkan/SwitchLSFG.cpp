@@ -1,6 +1,6 @@
 #include "Common/GPU/Vulkan/SwitchLSFG.h"
 #include "Core/Config.h"
-#ifdef WOPLAY_VULKAN_ONLY
+#ifdef WOPLAY_SWITCH_MODULE
 #include "Common/File/FileUtil.h"
 #endif
 #include "Common/System/System.h"
@@ -24,7 +24,7 @@
 
 namespace
 {
-#ifdef WOPLAY_VULKAN_ONLY
+#ifdef WOPLAY_SWITCH_MODULE
 constexpr const char* kShaderDllPath = "sdmc:/WoPlay/system/common/lsfg/Lossless.dll";
 
 void MigrateShaderDll() {
@@ -202,7 +202,7 @@ bool TryCreateRuntime(VkQueue queue)
 void SwitchLSFG_Configure(bool prepared, float flowScale, bool performanceMode, bool deko3d) {
 	s_flowScale = FlowScale(flowScale);
 	s_performanceMode = performanceMode;
-#ifdef WOPLAY_VULKAN_ONLY
+#ifdef WOPLAY_SWITCH_MODULE
 	MigrateShaderDll();
 #endif
 	const bool installed = FileReadable(kShaderDllPath);

@@ -3,9 +3,13 @@
 // it under the terms of the GNU General Public License as published by
 // the Free Software Foundation, version 2.0 or later.
 
-#include "Common/GPU/Vulkan/VulkanContext.h"
+#include "Common/GPU/thin3d.h"
+#include "Common/System/Display.h"
+#include "Common/Math/lin/matrix4x4.h"
+#include "DekoPause.h"
+#include "DekoEffects.h"
 #include "gbastation/switch/PauseBridge.h"
-#include "vulkan_pause.h"
+#include "tico_glass.h"
 #include "native_game.h"
 #include "Common/System/OSD.h"
 #include "Common/TimeUtil.h"
@@ -14,18 +18,104 @@
 #include <atomic>
 #include <mutex>
 
-extern "C" void psp_effects_draw(VkPhysicalDevice, VkDevice, VkQueue, unsigned, VkCommandBuffer,
-    VkImage, VkFormat, VkRenderPass, VkFramebuffer, unsigned, unsigned, unsigned, bool);
-extern "C" void psp_effects_shutdown();
+namespace {
+using namespace Draw;
+DrawContext *context;
+Pipeline *pipeline;
+SamplerState *sampler;
+
+bool InitDraw() {
+	if (pipeline) return true;
+	SamplerStateDesc sample{};
+	sample.minFilter = sample.magFilter = TextureFilter::LINEAR;
+	sample.mipFilter = TextureFilter::NEAREST;
+	sample.wrapU = sample.wrapV = sample.wrapW = TextureAddressMode::CLAMP_TO_EDGE;
+	sample.maxAniso = 1;
+	if (!sampler) sampler = context->CreateSamplerState(sample);
+	auto *layout = context->CreateInputLayout({20, {
+		{SEM_POSITION, DataFormat::R32G32_FLOAT, 0},
+		{SEM_TEXCOORD0, DataFormat::R32G32_FLOAT, 8},
+		{SEM_COLOR0, DataFormat::R8G8B8A8_UNORM, 16},
+	}});
+	auto *blend = context->CreateBlendState({true, 0xF,
+		BlendFactor::SRC_ALPHA, BlendFactor::ONE_MINUS_SRC_ALPHA, BlendOp::ADD,
+		BlendFactor::ONE, BlendFactor::ONE_MINUS_SRC_ALPHA, BlendOp::ADD});
+	auto *depth = context->CreateDepthStencilState({});
+	auto *raster = context->CreateRasterState({});
+	if (layout && blend && depth && raster && sampler) {
+		PipelineDesc desc{Primitive::TRIANGLE_LIST,
+			{context->GetVshaderPreset(VS_TEXTURE_COLOR_2D_NO_TINT), context->GetFshaderPreset(FS_TEXTURE_COLOR_2D)},
+			layout, depth, blend, raster, &vsTexColBufDesc};
+		pipeline = context->CreateGraphicsPipeline(desc, "WoPlay Deko UI");
+	}
+	if (layout) layout->Release();
+	if (blend) blend->Release();
+	if (depth) depth->Release();
+	if (raster) raster->Release();
+	return pipeline != nullptr;
+}
+}
+
+extern "C" void *psp_upload(void *previous, int w, int h, const uint8_t *pixels) {
+	if (!context) return nullptr;
+	if (previous) {
+		TextureRegionUpdate region{};
+		region.w = w;
+		region.h = h;
+		region.data = pixels;
+		region.byteStride = w * 4;
+		context->UpdateTextureRegions(static_cast<Texture *>(previous), 0, &region, 1);
+		return previous;
+	}
+	TextureDesc desc{};
+	desc.width = w;
+	desc.height = h;
+	desc.depth = desc.mipLevels = 1;
+	desc.type = TextureType::LINEAR2D;
+	desc.format = DataFormat::R8G8B8A8_UNORM;
+	desc.swizzle = TextureSwizzle::DEFAULT;
+	desc.tag = "WoPlay UI";
+	desc.initData.push_back(pixels);
+	return context->CreateTexture(desc);
+}
+extern "C" void psp_release(void *texture) {
+	static_cast<Texture *>(texture)->Release();
+}
+extern "C" void psp_draw(int w, int h, const void *vertices, int vertexCount, const uint16_t *indices, int indexCount,
+		const WoDekoBatch *batches, int count) {
+	if (!context || !InitDraw()) return;
+	context->BindFramebufferAsRenderTarget(nullptr, {RPAction::KEEP, RPAction::KEEP, RPAction::KEEP}, "WoPlay menu");
+	Viewport vp{};
+	vp.Width = (float)w;
+	vp.Height = (float)h;
+	vp.MaxDepth = 1.f;
+	context->SetViewport(vp);
+	auto matrix = ComputeOrthoMatrix((float)w, (float)h, context->GetDeviceCaps().coordConvention);
+	VsTexColUB ub{};
+	memcpy(ub.WorldViewProj, matrix.getReadPtr(), sizeof(matrix));
+	ub.saturation = 1.f;
+	std::vector<ClippedDraw> draws;
+	draws.reserve(count);
+	for (int i = 0; i < count; ++i) {
+		const auto &b = batches[i];
+		ClippedDraw d{};
+		d.indexCount = b.count;
+		d.indexOffset = b.offset;
+		d.clipx = b.x; d.clipy = b.y;
+		d.clipw = b.width; d.cliph = b.height;
+		d.pipeline = pipeline;
+		d.samplerState = sampler;
+		d.bindTexture = static_cast<Texture *>(b.texture);
+		draws.push_back(d);
+	}
+	context->DrawIndexedClippedBatchUP(vertices, vertexCount, indices, indexCount, draws, &ub, sizeof(ub));
+}
 
 namespace WoPSP {
 static std::mutex lock;
 static WoPauseFrame frame{};
 static bool visible, initialized, retiring;
 static std::atomic<bool> reload{true};
-static VkCommandBuffer commands;
-static VkDevice device;
-
 void ReloadEffects() { reload = true; }
 
 void Open(const WoPauseFrame &snapshot) {
@@ -51,39 +141,9 @@ int Poll(int *index, bool *changed) {
 	return action;
 }
 
-// The menu worker records only while the Vulkan submission thread is waiting
-// for it. The render pass, image acquisition and presentation belong to PSP.
-static bool Present(void *, uint32_t, uint32_t, void (*draw)(VkCommandBuffer, void *), void *data) {
-	static bool first = true;
-	if (first) {
-		first = false;
-		woplay_core_log(2, "PSP", "Recording shared menu draw calls");
-	}
-	draw(commands, data);
-	return true;
-}
-
-static void Wait(void *) {
-	if (device)
-		PPSSPP_VK::vkDeviceWaitIdle(device);
-}
-
 static void End() {
-	if (initialized) {
-		Wait(nullptr);
-		wo_glass_end();
-		initialized = false;
-	}
-	retiring = false;
-}
-
-static void Setup(VulkanContext *vk, VkRenderPass pass) {
-	if (device) return;
-	device = vk->GetDevice();
-	WoVulkanMenu menu{vk->GetInstance(), vk->GetCurrentPhysicalDevice(), device, vk->GetGraphicsQueue(),
-		(uint32_t)vk->GetGraphicsQueueFamilyIndex(), (uint32_t)vk->GetInflightFrames(), pass,
-		PPSSPP_VK::vkGetInstanceProcAddr, nullptr, Present, Wait};
-	wo_vulkan_menu_setup(&menu);
+	if (initialized) wo_glass_end();
+	initialized = retiring = false;
 }
 
 struct Hit {
@@ -137,7 +197,7 @@ static NoticeKind Kind(const OnScreenDisplay::Entry &entry) {
 	}
 }
 
-static void Notices(VulkanContext *vk, VkRenderPass pass) {
+static void Notices(int width, int height) {
 	hits.clear();
 	const auto entries = g_OSD.Entries();
 	if (entries.empty()) return;
@@ -163,8 +223,7 @@ static void Notices(VulkanContext *vk, VkRenderPass pass) {
 		if (dialog) break;
 	}
 	if (!count) return;
-	Setup(vk, pass);
-	if (!psp_notices_draw(notices, count, vk->GetBackbufferWidth(), vk->GetBackbufferHeight(), now)) return;
+	if (!psp_notices_draw(notices, count, width, height, now)) return;
 	for (int i = 0; i < count; ++i) {
 		const auto &n = notices[i];
 		if (n.right > n.left)
@@ -172,28 +231,23 @@ static void Notices(VulkanContext *vk, VkRenderPass pass) {
 	}
 }
 
-void Compose(VulkanContext *vk, VkCommandBuffer cmd, VkImage image, VkRenderPass pass, VkFramebuffer target, int slot) {
+// PPSSPP owns the command list and waits synchronously for each menu frame.
+void Compose(Draw::DrawContext *draw, int width, int height) {
 	std::lock_guard<std::mutex> guard(lock);
+	context = draw;
 	if (retiring) End();
-	commands = cmd;
-	if (!visible) {
-		psp_effects_draw(vk->GetCurrentPhysicalDevice(), vk->GetDevice(), vk->GetGraphicsQueue(),
-			vk->GetGraphicsQueueFamilyIndex(), cmd, image, vk->GetSwapchainFormat(), pass, target,
-			vk->GetBackbufferWidth(), vk->GetBackbufferHeight(), slot, reload.exchange(false));
-	} else if (!frame.action) {
-		Setup(vk, pass);
-		if (!initialized)
-			woplay_core_log(2, "PSP", "WoPlay Vulkan pause opened");
+	if (!visible) DrawEffects(draw, width, height, reload.exchange(false));
+	if (visible && !frame.action) {
+		if (!initialized) woplay_core_log(2, "PSP", "WoPlay deko3d pause opened");
 		initialized = true;
-		frame.renderWidth = vk->GetBackbufferWidth();
-		frame.renderHeight = vk->GetBackbufferHeight();
-		if (!wo_vulkan_menu_frame(&frame)) {
+		frame.renderWidth = width;
+		frame.renderHeight = height;
+		if (!wo_deko_menu_frame(&frame)) {
 			woplay_core_log(4, "PSP", "Shared pause renderer unavailable");
 			frame.action = -1;
 		}
 	}
-	Notices(vk, pass);
-	commands = VK_NULL_HANDLE;
+	Notices(width, height);
 }
 
 void Shutdown() {
@@ -201,11 +255,13 @@ void Shutdown() {
 	End();
 	wo_glass_shutdown();
 	psp_notices_shutdown();
-	const WoVulkanMenu empty{};
-	wo_vulkan_menu_setup(&empty);
-	device = VK_NULL_HANDLE;
+	ShutdownEffects();
+	if (pipeline) pipeline->Release();
+	if (sampler) sampler->Release();
+	pipeline = nullptr;
+	sampler = nullptr;
+	context = nullptr;
 	hits.clear();
-	psp_effects_shutdown();
 	reload = true;
 }
 }
