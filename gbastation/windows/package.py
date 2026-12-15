@@ -39,6 +39,12 @@ def package(runtime, build, output):
     settings = read(runtime / "settings.json")
     settings["tabs"] = [tab for tab in settings["tabs"] if not tab.get("multiplayer")]
     settings["tabs"].append(network_tab())
+    for tab in settings["tabs"]:
+        for section in tab["sections"]:
+            options = section["options"]
+            keys = {option["key"] for option in options}
+            if "fast_forward_hotkey" in keys and "rewind_hotkey" not in keys:
+                options.append(dict(key="rewind_hotkey", label="倒带", type="binding", default="None"))
     files = {p.relative_to(runtime).as_posix(): p for p in runtime.rglob("*")
              if p.is_file() and (p.suffix.lower() == ".dll" or
                 p.relative_to(runtime).parts[0] in {"lang", "gamelists", "shaders", "system", "ui",

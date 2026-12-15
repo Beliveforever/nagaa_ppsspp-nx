@@ -1956,6 +1956,24 @@
               "label": "快进",
               "type": "binding",
               "default": "StickR"
+            },
+            {
+              "key": "psp.key.rewind",
+              "label": "倒带",
+              "type": "binding",
+              "default": "None"
+            },
+            {
+              "key": "psp.key.quickSave",
+              "label": "快速存档",
+              "type": "binding",
+              "default": "None"
+            },
+            {
+              "key": "psp.key.quickLoad",
+              "label": "快速读档",
+              "type": "binding",
+              "default": "None"
             }
           ]
         }

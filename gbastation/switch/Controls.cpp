@@ -95,6 +95,12 @@ void ApplyBindings() {
 	Bind(VIRTKEY_AXIS_X_MIN, wo_option("psp.key.analogLeft", "LStickLeft"));
 	Bind(VIRTKEY_AXIS_X_MAX, wo_option("psp.key.analogRight", "LStickRight"));
 	Bind(VIRTKEY_FASTFORWARD, wo_option("psp.key.fast", "StickR"));
+	Bind(VIRTKEY_SAVE_STATE, wo_option("psp.key.quickSave", "None"));
+	Bind(VIRTKEY_LOAD_STATE, wo_option("psp.key.quickLoad", "None"));
+	const std::string_view rewind = wo_option("psp.key.rewind", "None");
+	Bind(VIRTKEY_REWIND, rewind);
+	// Off by default. Avoid periodic PSP snapshots until the player assigns rewind.
+	g_Config.iRewindSnapshotInterval = rewind.empty() || rewind == "None" ? 0 : 2;
 	KeyMap::UpdateNativeMenuKeys();
 }
 
