@@ -6,6 +6,7 @@ set(frontend "${work}/GBAStationEX")
 set(native "${frontend}/tools/cores/native")
 set(tico "${work}/woplay-snes9x/tico")
 set(rf "${work}/woplay-azahar-rf/src/citra_switch")
+set(mesa "${work}/mesa-switch/mesa-unified-install-26.3.1/opt/devkitpro/portlibs/switch")
 set(imgui "${frontend}/third_party/imgui")
 add_subdirectory("${native}" native EXCLUDE_FROM_ALL)
 target_sources(woplay_native PRIVATE ../psp_memstick.cpp)
@@ -17,17 +18,25 @@ foreach(opt ENABLE_OPT ENABLE_HLSL ENABLE_GLSLANG_BINARIES GLSLANG_TESTS BUILD_E
 endforeach()
 set(CMAKE_DISABLE_PRECOMPILE_HEADERS ON)
 add_subdirectory("${work}/woplay-mgba/tico/deps/glslang" glslang EXCLUDE_FROM_ALL)
-add_library(psp_ui STATIC "${native}/tico_glass.cpp" "${native}/glass_pause.cpp"
-    "${tico}/TicoSlang.cpp" "${tico}/deps/SPIRV-Reflect/spirv_reflect.c"
-    DekoPause.cpp DekoPreset.cpp Notices.cpp)
-target_compile_definitions(psp_ui PRIVATE WOPLAY_DEKO_PAUSE WOPLAY_PSP_MENU DISABLE_LOGGING TICO_FIXED_QUAD_MVP TICO_SHADER_CACHE_DIR="sdmc:/WoPlay/system/ppsspp/cache/slang/")
-target_include_directories(psp_ui PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/.." "${CMAKE_CURRENT_BINARY_DIR}" "${imgui}" "${rf}" "${tico}" "${tico}/../libretro" "${tico}/deps/SPIRV-Reflect")
+find_program(GLSLC NAMES glslc glslc.exe HINTS "$ENV{VULKAN_SDK}/Bin" REQUIRED NO_CMAKE_FIND_ROOT_PATH)
+foreach(shader screen.vert screen.frag)
+    add_custom_command(OUTPUT "${shader}.inc" COMMAND "${GLSLC}" -mfmt=c --target-env=vulkan1.1
+        "${CMAKE_CURRENT_SOURCE_DIR}/${shader}" -o "${shader}.inc" DEPENDS "${shader}" VERBATIM)
+endforeach()
+add_library(psp_ui STATIC screen.vert.inc screen.frag.inc "${native}/tico_glass.cpp" "${native}/glass_pause.cpp" "${native}/vulkan_pause.cpp"
+    "${imgui}/backends/imgui_impl_vulkan.cpp" "${rf}/woplay_effects.cpp"
+    "${tico}/TicoShaderChain.cpp" "${tico}/TicoSlang.cpp" "${tico}/deps/SPIRV-Reflect/spirv_reflect.c"
+    effects.cpp Notices.cpp)
+set_source_files_properties("${rf}/woplay_effects.cpp" PROPERTIES COMPILE_DEFINITIONS WOPLAY_SINGLE_SCREEN)
+target_compile_definitions(psp_ui PRIVATE WOPLAY_VULKAN_PAUSE WOPLAY_PSP_MENU IMGUI_IMPL_VULKAN_NO_PROTOTYPES
+    DISABLE_LOGGING TICO_FIXED_QUAD_MVP TICO_FRAME_SLOTS=3 TICO_SHADER_CACHE_DIR="sdmc:/WoPlay/system/ppsspp/cache/slang/")
+target_include_directories(psp_ui PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/.." "${CMAKE_CURRENT_BINARY_DIR}" "${imgui}" "${mesa}/include" "${rf}" "${tico}" "${tico}/../libretro" "${tico}/deps/SPIRV-Reflect")
 target_link_libraries(psp_ui PRIVATE gbs::core_ui woplay_native glslang glslang-default-resource-limits)
 # PPSSPP ships incompatible ImGui and glslang builds. Only expose the C ABI.
 foreach(lib psp_ui gbs_core_ui gbs_imgui gbs_emulation gbs_core_common webpdecoder lunasvg plutovg glslang glslang-default-resource-limits)
     list(APPEND inputs "$<TARGET_FILE:${lib}>")
 endforeach()
-foreach(sym psp_load_slang wo_load_overlay_rgba wo_deko_menu_frame wo_glass_end wo_glass_shutdown psp_notices_draw psp_notices_shutdown)
+foreach(sym wo_vulkan_menu_setup wo_vulkan_menu_frame wo_glass_end wo_glass_shutdown psp_effects_draw psp_effects_shutdown psp_notices_draw psp_notices_shutdown)
     list(APPEND keep -u ${sym})
     list(APPEND export_syms -G ${sym})
 endforeach()

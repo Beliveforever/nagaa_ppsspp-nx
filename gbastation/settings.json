@@ -659,6 +659,22 @@
                   "label": "开启"
                 }
               ]
+            },
+            {
+              "key": "Graphics/PrecompilePipelinesOnBoot",
+              "label": "启动时预编译管线",
+              "type": "enum",
+              "default": "False",
+              "choices": [
+                {
+                  "value": "False",
+                  "label": "关闭"
+                },
+                {
+                  "value": "True",
+                  "label": "开启"
+                }
+              ]
             }
           ]
         }

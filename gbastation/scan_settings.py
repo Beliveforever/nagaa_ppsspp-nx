@@ -139,6 +139,9 @@ for tab in tabs:
 tabs[0]["sections"][0]["options"][:0] = [
     dict(key="save_on_exit", label="退出时自动存档", type="bool", default=True),
 ]
+tabs[2]["sections"][0]["options"].append(dict(
+    key="Graphics/PrecompilePipelinesOnBoot", label="启动时预编译管线", type="enum", default="False",
+    choices=[dict(value="False", label="关闭"), dict(value="True", label="开启")]))
 bindings = [["circle","圆圈 ○","A"],["cross","叉号 ×","B"],["triangle","三角 △","X"],["square","方块 □","Y"],["l","L","L"],["r","R","R"],["start","START","Plus"],["select","SELECT","Minus"],["up","方向键上","Up"],["down","方向键下","Down"],["left","方向键左","Left"],["right","方向键右","Right"],["analogUp","摇杆上","LStickUp"],["analogDown","摇杆下","LStickDown"],["analogLeft","摇杆左","LStickLeft"],["analogRight","摇杆右","LStickRight"],["fast","快进","StickR"]]
 tabs.append(dict(name="按键映射", sections=[dict(title="PSP", options=[
     dict(key="psp.key."+key, label=label, type="binding", default=button) for key,label,button in bindings])]))

@@ -48,13 +48,6 @@
 #include "Core/ConfigValues.h"
 #include "Core/System.h"
 
-#ifdef WOPLAY_SWITCH_MODULE
-namespace WoPSP {
-void Compose(Draw::DrawContext *draw, int width, int height);
-void Shutdown();
-}
-#endif
-
 namespace Draw {
 namespace {
 
@@ -627,9 +620,6 @@ Context::~Context() {
 			device_->queue.waitIdle();
 		}
 	}
-#ifdef WOPLAY_SWITCH_MODULE
-	WoPSP::Shutdown();
-#endif
 	DestroyPresets();
 	frameGenerator_.reset();
 	generatedDisplay_.reset(nullptr);
@@ -1082,13 +1072,6 @@ void Context::Present(PresentMode mode) {
 	if (!active_ || ReportQueueFault("present")) {
 		return;
 	}
-#ifdef WOPLAY_SWITCH_MODULE
-	if (displayUsed_) {
-		if (auto *image = Color(nullptr)) {
-			WoPSP::Compose(this, image->Width(), image->Height());
-		}
-	}
-#endif
 	presentMode_ = mode;
 #if defined(__SWITCH2__)
 	// With the 120 Hz output option, docked, a 50/60 FPS game moves the output to 120 Hz (1440p or 1080p) while frame
@@ -1452,8 +1435,6 @@ ShaderModule *Context::CreateNativeShader(ShaderStage stage, ShaderLanguage lang
 	}
 #if defined(__SWITCH2__)
 	const Path directory("/switch/ppsspp-nx/cache/drako3d");
-#elif defined(WOPLAY_SWITCH_MODULE)
-	const Path directory("sdmc:/WoPlay/system/ppsspp/cache/deko3d");
 #else
 	const Path directory("/switch/ppsspp-nx/cache/deko3d");
 #endif

@@ -71,10 +71,10 @@ for candidate in "${UAM_PYTHON:-}" "${PYTHON:-}" python3 python /clangarm64/bin/
 		break
 	fi
 done
-[[ -n "$UAM_HOST_PYTHON" ]] || { echo "Deko3D requires host Python with Mako. Install python-mako or set UAM_PYTHON." >&2; exit 1; }
+[[ "${WOPLAY_SWITCH_MODULE:-OFF}" == ON || -n "$UAM_HOST_PYTHON" ]] || { echo "Deko3D requires host Python with Mako. Install python-mako or set UAM_PYTHON." >&2; exit 1; }
 
 JOBS="${JOBS:-16}"
-SWITCH_RELEASE_VERSION="${PPSSPP_SWITCH_RELEASE_VERSION:-1.1.8}"
+SWITCH_RELEASE_VERSION="${PPSSPP_SWITCH_RELEASE_VERSION:-1.1.9}"
 
 case "$JOBS" in
 	''|*[!0-9]*) echo "JOBS must be a positive integer" >&2; exit 2 ;;
@@ -234,8 +234,12 @@ for dependency in libsmb2 libusbhsfs; do
 done
 if [[ "${WOPLAY_SWITCH_MODULE:-OFF}" == ON ]]; then
 	menu_build="$ROOT_DIR/build-woplay-menu"
+	menu_args=()
+	if [[ -n "${VULKAN_SDK:-}" ]] && command -v cygpath >/dev/null; then
+		menu_args+=("-DGLSLC=$(cygpath -u "$VULKAN_SDK")/Bin/glslc.exe")
+	fi
 	cmake -S "$ROOT_DIR/gbastation/switch" -B "$menu_build" -G Ninja \
-		-DCMAKE_TOOLCHAIN_FILE="$DEVKITPRO/cmake/Switch.cmake" -DCMAKE_BUILD_TYPE=Release
+		-DCMAKE_TOOLCHAIN_FILE="$DEVKITPRO/cmake/Switch.cmake" -DCMAKE_BUILD_TYPE=Release "${menu_args[@]}"
 	cmake --build "$menu_build" --target psp_menu --parallel "$JOBS"
 fi
 

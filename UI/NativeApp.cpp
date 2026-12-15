@@ -840,7 +840,7 @@ void NativeInit(int argc, const char *argv[], const CommandLineOptions &cmdLineO
 	g_Config.Load(cmdLineOptions.configFilename.c_str(), cmdLineOptions.controlsConfigFilename.c_str());
 #ifdef WOPLAY_SWITCH_MODULE
 	g_Config.ApplyWoPlayOptions();
-	g_Config.iGPUBackend = (int)GPUBackend::DEKO3D;
+	g_Config.iGPUBackend = (int)GPUBackend::VULKAN;
 #endif
 	System_Notify(SystemNotification::CONFIG_LOADED);
 

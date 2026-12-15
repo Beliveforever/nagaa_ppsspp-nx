@@ -98,6 +98,13 @@ bool FramebufferManagerCommon::UpdateRenderSize(int msaaLevel) {
 	renderHeight_ = (float)PSP_CoreParameter().renderHeight;
 	renderScaleFactor_ = (float)PSP_CoreParameter().renderScaleFactor;
 	msaaLevel_ = msaaLevel;
+#ifdef WOPLAY_SWITCH_MODULE
+	if (newRender || newSettings) {
+		INFO_LOG(Log::G3D, "WoPlay Vulkan render size %dx%d (%dx, setting=%d), MSAA level=%d, skip buffer effects=%d, readback=%d",
+			(int)renderWidth_, (int)renderHeight_, renderScaleFactor_, g_Config.iInternalResolution, msaaLevel,
+			g_Config.bSkipBufferEffects, g_Config.iSkipGPUReadbackMode);
+	}
+#endif
 
 	bloomHack_ = effectiveBloomHack;
 	useBufferedRendering_ = newBuffered;

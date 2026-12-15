@@ -2778,10 +2778,8 @@ int main(int argc, char *argv[]) {
 			windowDesc.data2 = (void *)glContext;
 
 			ctx = new SDLGLGraphicsContext();
-		} else
-#endif
 #if PPSSPP_PLATFORM(SWITCH)
-		if (backend == GPUBackend::DEKO3D) {
+		} else if (backend == GPUBackend::DEKO3D) {
 			SDL_PropertiesID properties = SDL_CreateProperties();
 			SDL_SetStringProperty(properties, SDL_PROP_WINDOW_CREATE_TITLE_STRING, "Initializing deko3d...");
 			SDL_SetNumberProperty(properties, SDL_PROP_WINDOW_CREATE_WIDTH_NUMBER, w);
@@ -2798,10 +2796,9 @@ int main(int argc, char *argv[]) {
 			nx2GpuReleaseForDrako3d();
 #endif
 			ctx = new Deko3DGraphicsContext();
-		} else
 #endif
 #if PPSSPP_PLATFORM(MAC)
-		if (backend == GPUBackend::METAL) {
+		} else if (backend == GPUBackend::METAL) {
 			window = SDL_CreateWindow("Initializing graphics...", w, h, (SDL_WindowFlags)(mode | SDL_WINDOW_METAL | SDL_WINDOW_HIDDEN));
 			if (!window) {
 				*errorMessage = StringFromFormat("Error creating SDL window: %s", SDL_GetError());
@@ -2819,6 +2816,7 @@ int main(int argc, char *argv[]) {
 			windowDesc.data1 = SDL_Metal_GetLayer(metalView);
 			windowDesc.data2 = (void *)window;
 			ctx = new MetalGraphicsContext();
+#endif
 		} else
 #endif
 		{
@@ -2932,7 +2930,7 @@ int main(int argc, char *argv[]) {
 	// Initialization can select a fallback after NativeInit set the active backend.
 	SetGPUBackend((GPUBackend)g_Config.iGPUBackend);
 #ifdef WOPLAY_SWITCH_MODULE
-	WoPlayBootPhase("Switch deko3d initialization", graphicsStart);
+	WoPlayBootPhase("Switch Vulkan initialization", graphicsStart);
 	INFO_LOG(Log::System, "Switch render config: threaded=%d inflight=%d cpu=%d fastmem=%d",
 		g_Config.bRenderMultiThreading && g_Config.iInflightFrames != 1, g_Config.iInflightFrames,
 		g_Config.iCpuCore, g_Config.bFastMemory);

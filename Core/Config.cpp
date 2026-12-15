@@ -665,6 +665,8 @@ static int DefaultGPUBackend() {
 
 #if PPSSPP_PLATFORM(UWP)
 	return (int)GPUBackend::DIRECT3D11;
+#elif defined(WOPLAY_SWITCH_MODULE)
+	return (int)GPUBackend::VULKAN;
 #elif PPSSPP_PLATFORM(SWITCH)
 	return (int)GPUBackend::DEKO3D;
 #elif PPSSPP_PLATFORM(WINDOWS)
@@ -753,7 +755,7 @@ int Config::NextValidBackend() {
 			return (int)GPUBackend::OPENGL;
 		}
 #endif
-#if PPSSPP_PLATFORM(SWITCH)
+#if PPSSPP_PLATFORM(SWITCH) && !defined(WOPLAY_SWITCH_MODULE)
 		if (!failed.count(GPUBackend::ZINK)) {
 			return (int)GPUBackend::ZINK;
 		}
@@ -790,7 +792,7 @@ bool Config::IsBackendEnabled(GPUBackend backend) {
 		return false;
 #elif PPSSPP_PLATFORM(SWITCH)
 	#ifdef WOPLAY_SWITCH_MODULE
-	if (backend != GPUBackend::DEKO3D)
+	if (backend != GPUBackend::VULKAN)
 		return false;
 #endif
 	if (backend != GPUBackend::OPENGL && backend != GPUBackend::VULKAN && backend != GPUBackend::ZINK && backend != GPUBackend::DEKO3D)

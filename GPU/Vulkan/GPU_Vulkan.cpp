@@ -107,6 +107,12 @@ bool GPU_Vulkan::IsLoadingShaderCache() const {
 }
 
 void GPU_Vulkan::LoadCache(const Path &filename) {
+#ifdef WOPLAY_SWITCH_MODULE
+	// NVK retains its on-disk shader binaries. PPSSPP's optional pipeline recipe cache
+	// recompiles all previously encountered variants and can delay boot substantially.
+	if (!g_Config.bWoPlayPrecompilePipelines)
+		return;
+#endif
 	_dbg_assert_(draw_);
 	if (!g_Config.bShaderCache) {
 		WARN_LOG(Log::G3D, "Shader cache disabled. Not loading.");
@@ -155,6 +161,12 @@ void GPU_Vulkan::LoadCache(const Path &filename) {
 }
 
 void GPU_Vulkan::SaveCache(const Path &filename) {
+#ifdef WOPLAY_SWITCH_MODULE
+	// NVK retains its on-disk shader binaries. PPSSPP's optional pipeline recipe cache
+	// recompiles all previously encountered variants and can delay boot substantially.
+	if (!g_Config.bWoPlayPrecompilePipelines)
+		return;
+#endif
 	if (!g_Config.bShaderCache) {
 		INFO_LOG(Log::G3D, "Shader cache disabled. Not saving.");
 		return;

@@ -16,16 +16,11 @@ struct PreparedShaders {
 };
 
 PreparedShaders PrepareShaders(bool performance, const std::atomic<bool> &cancel,
-#ifdef WOPLAY_SWITCH_MODULE
-							   const std::string &dll = "sdmc:/WoPlay/system/common/lsfg/Lossless.dll",
-							   const std::string &cacheRoot = "sdmc:/WoPlay/system/ppsspp/cache/deko3d/lsfg-1");
-#else
 							   const std::string &dll = "/switch/ppsspp-nx/lsfg/Lossless.dll",
 #if defined(__SWITCH2__)
 							   const std::string &cacheRoot = "/switch/ppsspp-nx/cache/drako3d/lsfg-1");
 #else
 							   const std::string &cacheRoot = "/switch/ppsspp-nx/cache/deko3d/lsfg-1");
-#endif
 #endif
 
 } // namespace Deko3DLSFG
