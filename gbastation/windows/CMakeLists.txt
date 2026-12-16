@@ -38,6 +38,7 @@ target_compile_definitions(rcheevos PUBLIC RC_CLIENT_SUPPORTS_HASH PRIVATE md5_f
 set(target woplay-ppsspp)
 set(core_name PPSSPP)
 set(core_definition WOPLAY_PSP)
+set(core_runtime_dirs "${WOPLAY_PSP_RUNTIME}")
 set(core_libraries "${WOPLAY_PSP_RUNTIME}/ppsspp_libretro.dll")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../module.json")
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/../module.json" psp_descriptor)
