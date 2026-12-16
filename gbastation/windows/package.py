@@ -46,7 +46,8 @@ def package(runtime, build, output):
             if "fast_forward_hotkey" in keys and "rewind_hotkey" not in keys:
                 options.append(dict(key="rewind_hotkey", label="倒带", type="binding", default="None"))
     files = {p.relative_to(runtime).as_posix(): p for p in runtime.rglob("*")
-             if p.is_file() and (p.suffix.lower() == ".dll" or
+             if p.is_file() and not any(part.startswith(".") for part in p.relative_to(runtime).parts)
+             and (p.suffix.lower() == ".dll" or
                 p.relative_to(runtime).parts[0] in {"lang", "gamelists", "shaders", "system", "ui",
                                                   "icon.png", "LICENSE-PPSSPP.txt"})}
     for name in ("woplay-ppsspp.exe", "woplay-ppsspp.dll"):
