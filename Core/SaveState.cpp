@@ -583,6 +583,43 @@ int g_screenshotFailures;
 	}
 
 #ifdef WOPLAY_SWITCH_MODULE
+	// Only the emulation thread owns the rollback snapshot. Unlike desktop PPSSPP's
+	// load_undo.ppst this never writes to the SD card or outlives the current game.
+	static std::shared_ptr<PendingRead> recentLoad;
+	static bool recentLoadEnabled = true;
+	static double recentLoadUntil = 0.0;
+
+	static void ForgetRecentLoad() {
+		if (recentLoad) {
+			recentLoad.reset();
+			g_OSD.CancelById("wo_undo");
+		}
+		recentLoadUntil = 0.0;
+	}
+
+	void SetRecentLoadEnabled(bool enabled) {
+		recentLoadEnabled = enabled;
+		if (!enabled) ForgetRecentLoad();
+	}
+
+	double RecentLoadDeadline(double now) {
+		if (recentLoad && (now >= recentLoadUntil || Achievements::HardcoreModeActive() || !NetworkAllowSaveState()))
+			ForgetRecentLoad();
+		return recentLoadUntil;
+	}
+
+	void UndoRecentLoad() {
+		if (!RecentLoadDeadline(time_now_d()) || IsBusy()) return;
+		Operation undo(OperationType::Load, Path(), LOAD_UNDO_SLOT, [](Status status, std::string_view, std::string_view) {
+			const bool ok = status != Status::FAILURE;
+			g_OSD.Show(ok ? OSDType::MESSAGE_SUCCESS : OSDType::MESSAGE_ERROR,
+				ok ? "已取消读档" : "取消读档失败", 2.f, "savestateaction");
+		});
+		undo.read = recentLoad;
+		ForgetRecentLoad();
+		QueueLoad(undo);
+	}
+
 	void SetRewindLimit(int limit) {
 		rewindStates.SetLimit(limit);
 	}
@@ -1490,7 +1527,13 @@ int g_screenshotFailures;
 
 		// A load that fails partway leaves the emulator half in the new state. With a snapshot of the current
 		// one, we can go back to it rather than reset the game. The snapshot is also what load undo keeps.
+#ifdef WOPLAY_SWITCH_MODULE
+		const bool keepUndo = !op.slotGamePrefix.empty() && recentLoadEnabled;
+		const auto previousVersion = saveStateInitialGitVersion;
+		ForgetRecentLoad();
+#else
 		const bool keepUndo = !op.slotGamePrefix.empty() && g_Config.bEnableStateUndo;
+#endif
 		u8 *snapshot = nullptr;
 		size_t snapshotSize = 0;
 		{
@@ -1525,8 +1568,17 @@ int g_screenshotFailures;
 
 		// After a failed load we're back where we were (unless that failed too, and the game resets), so
 		// the undo already on disk is still the useful one.
+#ifdef WOPLAY_SWITCH_MODULE
+		if (snapshot && keepUndo && result == CChunkFileReader::ERROR_NONE) {
+			recentLoad = std::make_shared<PendingRead>();
+			recentLoad->buffer.reset(snapshot);
+			recentLoad->size = snapshotSize;
+			recentLoad->gitVersion = previousVersion;
+			recentLoad->done = true;
+#else
 		if (snapshot && keepUndo && !restored) {
 			SaveLoadUndo(op.slotGamePrefix, snapshot, snapshotSize);
+#endif
 		} else {
 			free(snapshot);
 		}
@@ -1534,7 +1586,8 @@ int g_screenshotFailures;
 		if (result == CChunkFileReader::ERROR_NONE) {
 			message = op.slot != LOAD_UNDO_SLOT ? sc->T("Loaded State") : sc->T("State load undone");
 			status = TriggerLoadWarnings(message);
-			metadata = SaveState::GetSaveFileDateAsString(op.path.GetFilename());
+			if (!op.path.empty())
+				metadata = SaveState::GetSaveFileDateAsString(op.path.GetFilename());
 #ifdef WOPLAY_SWITCH_MODULE
 			rewindStates.Clear();
 #endif
@@ -1560,11 +1613,20 @@ int g_screenshotFailures;
 		if (op.callback) {
 			op.callback(status, message, metadata);
 		}
+#ifdef WOPLAY_SWITCH_MODULE
+		if (recentLoad) {
+			recentLoadUntil = time_now_d() + 3.0;
+			g_OSD.Show(OSDType::MESSAGE_INFO, "双击 ZL 取消读档", 3.f, "wo_undo");
+		}
+#endif
 		return true;
 	}
 
 	// Returns false while the snapshot is still being decoded.
 	static bool RunRewind(Operation &op) {
+#ifdef WOPLAY_SWITCH_MODULE
+		ForgetRecentLoad();
+#endif
 		auto sc = GetI18NCategory(I18NCat::SCREEN);
 		const char *i18nLoadFailure = sc->T_cstr("Failed to load state");
 		if (!op.started) {
@@ -1633,7 +1695,16 @@ int g_screenshotFailures;
 	// The emu thread part of an operation. Returns false if it has to wait, keeping it (and those
 	// behind it) queued for a later Process().
 	static bool RunOperation(Operation &op) {
+#ifdef WOPLAY_SWITCH_MODULE
+		const bool memoryUndo = op.slot == LOAD_UNDO_SLOT && op.path.empty() && op.read;
+		if (memoryUndo && !NetworkAllowSaveState()) {
+			CallbackRefused(op.callback);
+			return true;
+		}
+		if (!op.started && (!op.read || memoryUndo)) {
+#else
 		if (!op.started && !op.read) {
+#endif
 			// Re-check here, and not just in Enqueue: during boot, RetroAchievements is still
 			// identifying the game asynchronously, and until it's done hardcore mode doesn't
 			// read as active yet. An operation queued in that window (a hotkey press, --state,
@@ -1740,6 +1811,9 @@ int g_screenshotFailures;
 	}
 
 	void Init() {
+#ifdef WOPLAY_SWITCH_MODULE
+		ForgetRecentLoad();
+#endif
 		// Make sure there's a directory for save slots
 		File::CreateFullPath(GetSysDirectory(DIRECTORY_SAVESTATE));
 
@@ -1756,6 +1830,9 @@ int g_screenshotFailures;
 	}
 
 	void Shutdown() {
+#ifdef WOPLAY_SWITCH_MODULE
+		ForgetRecentLoad();
+#endif
 		// A save that was asked for still gets written. Then the bookkeeping that follows a write
 		// (the undo slot in the config, for one), but not the callbacks.
 		WaitForWorker();

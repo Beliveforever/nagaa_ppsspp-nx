@@ -13,6 +13,13 @@
               "default": true
             },
             {
+              "key": "undo_load_state",
+              "label": "取消读档功能",
+              "type": "bool",
+              "default": true,
+              "description": "读档成功后 3 秒内双击 ZL，可恢复读档前的进度。"
+            },
+            {
               "key": "rewind_interval_seconds",
               "label": "倒带记录间隔（秒）",
               "type": "int",
@@ -42,7 +49,7 @@
             },
             {
               "key": "General/EnableStateUndo",
-              "label": "撤销存档",
+              "label": "保留覆盖前的存档",
               "native_value": "True",
               "type": "enum",
               "choices": [
@@ -1041,40 +1048,60 @@
       "name": "速度",
       "sections": [
         {
-          "title": "速度",
+          "title": "倍速",
           "options": [
             {
-              "key": "Graphics/AltSpeedPercent",
-              "label": "备用速度",
-              "type": "text",
-              "default": "",
-              "menu_percent": true,
-              "menu_min": -1,
-              "menu_max": 1000,
-              "menu_step": 5,
-              "native_value": "0"
+              "key": "fast_forward_mode",
+              "label": "倍速模式",
+              "type": "enum",
+              "default": "hold",
+              "choices": [
+                {
+                  "value": "hold",
+                  "label": "按住"
+                },
+                {
+                  "value": "toggle",
+                  "label": "切换"
+                }
+              ]
             },
             {
-              "key": "Graphics/AltSpeedPercent2",
-              "label": "备用速度2",
-              "type": "text",
-              "default": "",
-              "menu_percent": true,
-              "menu_min": -1,
-              "menu_max": 1000,
-              "menu_step": 5,
-              "native_value": "-1"
+              "key": "fast_forward_speed",
+              "label": "倍速速率",
+              "type": "enum",
+              "default": "200",
+              "choices": [
+                {
+                  "value": "150",
+                  "label": "1.5×"
+                },
+                {
+                  "value": "200",
+                  "label": "2×"
+                },
+                {
+                  "value": "300",
+                  "label": "3×"
+                },
+                {
+                  "value": "400",
+                  "label": "4×"
+                },
+                {
+                  "value": "unlimited",
+                  "label": "无限制"
+                }
+              ]
             },
             {
-              "key": "Graphics/AnalogAltSpeedPercent",
-              "label": "模拟快进速度",
-              "type": "text",
-              "default": "",
-              "menu_percent": true,
-              "menu_min": 1,
-              "menu_max": 1000,
-              "menu_step": 5,
-              "native_value": "400"
+              "key": "fast_forward_volume",
+              "label": "倍速音量（%）",
+              "type": "int",
+              "default": 100,
+              "min": 0,
+              "max": 100,
+              "step": 5
             }
           ]
         }
@@ -1164,17 +1191,6 @@
               "menu_percent": true,
               "menu_min": 0,
               "menu_max": 200,
-              "menu_step": 1,
-              "native_value": "100"
-            },
-            {
-              "key": "Sound/AltSpeedRelativeVolume",
-              "label": "快进音量",
-              "type": "text",
-              "default": "",
-              "menu_percent": true,
-              "menu_min": 0,
-              "menu_max": 100,
               "menu_step": 1,
               "native_value": "100"
             },

@@ -10,12 +10,35 @@
 #include <string_view>
 #include "Core/HLE/sceCtrl.h"
 #include "Core/Config.h"
+#include "Core/System.h"
+#include "Common/TimeUtil.h"
+#include "gbastation/switch/PlayShortcuts.h"
+#include <atomic>
 #include "Core/SaveState.h"
 #include "Core/KeyMap.h"
 #include "gbastation/switch/PauseBridge.h"
 #include "native_game.h"
 
 namespace WoPSP {
+static SpeedKey speedKey;
+static std::atomic<int> activeSpeed{-1};
+
+int ActiveSpeed() {
+	return activeSpeed.load(std::memory_order_relaxed);
+}
+
+void SpeedButton(bool down, bool allowed) {
+	const bool active = speedKey.Update(down, allowed);
+	auto &core = PSP_CoreParameter();
+	core.fastForward = active && !speedKey.percent;
+	core.fpsLimit = active && speedKey.percent ? FPSLimit::CUSTOM1 : FPSLimit::NORMAL;
+	activeSpeed.store(active ? speedKey.percent : -1, std::memory_order_relaxed);
+}
+
+void StopSpeed() {
+	SpeedButton(false, false);
+}
+
 bool MenuPressed() {
 	static PadState pad{};
 	static bool ready = false, held = false;
@@ -25,7 +48,12 @@ bool MenuPressed() {
 	}
 	padUpdate(&pad);
 	constexpr uint64_t both = HidNpadButton_ZL | HidNpadButton_ZR;
-	const bool down = (padGetButtons(&pad) & both) == both;
+	const auto buttons = padGetButtons(&pad);
+	const bool down = (buttons & both) == both;
+	static UndoTap tap;
+	const double now = time_now_d();
+	if (tap.Poll(now, SaveState::RecentLoadDeadline(now), buttons & HidNpadButton_ZL, buttons & HidNpadButton_ZR))
+		SaveState::UndoRecentLoad();
 	const bool pressed = down && !held;
 	held = down;
 	return pressed;
@@ -80,6 +108,14 @@ void ApplyBindings() {
 		g_Config.vPostShaderNames.push_back(filter);
 	Bind(VIRTKEY_PAUSE, "");
 	Bind(VIRTKEY_SPEED_ANALOG, "");
+	Bind(VIRTKEY_SPEED_CUSTOM1, "");
+	Bind(VIRTKEY_SPEED_CUSTOM2, "");
+	Bind(VIRTKEY_SPEED_TOGGLE, "");
+	StopSpeed();
+	speedKey.Configure(wo_option("fast_forward_mode", "hold"), wo_option("fast_forward_speed", "200"));
+	g_Config.iAltSpeedPercent1 = speedKey.percent;
+	g_Config.iAltSpeedVolume = std::clamp(std::atoi(wo_option("fast_forward_volume", "100")), 0, 100);
+	SaveState::SetRecentLoadEnabled(std::string_view(wo_option("undo_load_state", "true")) != "false");
 	Bind(CTRL_CIRCLE, wo_option("psp.key.circle", "A"));
 	Bind(CTRL_CROSS, wo_option("psp.key.cross", "B"));
 	Bind(CTRL_TRIANGLE, wo_option("psp.key.triangle", "X"));

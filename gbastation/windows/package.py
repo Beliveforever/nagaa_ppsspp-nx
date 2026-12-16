@@ -3,6 +3,10 @@ import argparse
 import json
 from pathlib import Path
 from zipfile import ZipFile, ZIP_DEFLATED
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from fast_forward import options as fast_forward_options
 
 
 def network_tab():
@@ -43,6 +47,9 @@ def package(runtime, build, output):
         for section in tab["sections"]:
             options = section["options"]
             keys = {option["key"] for option in options}
+            if "fast_forward_speed" in keys:
+                options[:] = [o for o in options if o["key"] not in {
+                    "fast_forward_mode", "fast_forward_speed", "fast_forward_volume"}]
             if "auto_save_on_exit" in keys and "rewind_max_frames" not in keys:
                 options[:0] = [
                     dict(key="rewind_interval_seconds", label="倒带记录间隔（秒）", type="int", min=1, max=10, step=1, default=2,
@@ -52,6 +59,7 @@ def package(runtime, build, output):
                 ]
             if "fast_forward_hotkey" in keys and "rewind_hotkey" not in keys:
                 options.append(dict(key="rewind_hotkey", label="倒带", type="binding", default="None"))
+    settings["tabs"].insert(1, dict(name="速度", sections=[dict(title="倍速", options=fast_forward_options())]))
     files = {p.relative_to(runtime).as_posix(): p for p in runtime.rglob("*")
              if p.is_file() and not any(part.startswith(".") for part in p.relative_to(runtime).parts)
              and (p.suffix.lower() == ".dll" or

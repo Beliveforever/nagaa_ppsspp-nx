@@ -77,6 +77,16 @@ void Draw(WoNotice &item, float &y, float s, double now) {
 		return DrawDialog(item,s);
 	auto &draw = *ImGui::GetForegroundDrawList();
 	const auto size = ImGui::GetIO().DisplaySize;
+	if (item.kind == NoticeKind::Rate) {
+		const auto measured = fonts.text->CalcTextSizeA(ui::fontSize(18*s), 10000, 0, item.text);
+		const ImVec2 pos{size.x - measured.x - 44*s, 16*s};
+		const ImVec2 end{size.x - 16*s, pos.y + measured.y + 14*s};
+		constexpr auto color = IM_COL32(121,203,255,255);
+		draw.AddRectFilled(pos, end, IM_COL32(12,20,30,240), 9*s);
+		draw.AddRect(pos, end, color, 9*s);
+		ui::text(draw, fonts.text, 18*s, {pos.x+14*s,pos.y+7*s}, color, item.text);
+		return;
+	}
 	const bool shortcut = item.kind == NoticeKind::Menu;
 	const bool progress = item.kind == NoticeKind::Progress;
 	const bool detail = item.detail && *item.detail;

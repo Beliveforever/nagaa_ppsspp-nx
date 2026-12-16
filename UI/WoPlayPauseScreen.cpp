@@ -161,6 +161,7 @@ public:
 		if (waitingForState_ && !SaveState::IsBusy()) OpenShared();
 		if (shared_)
 			UpdateShared();
+		SaveState::RecentLoadDeadline(time_now_d());
 		if (operation_ && operation_->load() != 0) {
 			const bool success = operation_->load() > 0;
 			operation_.reset();

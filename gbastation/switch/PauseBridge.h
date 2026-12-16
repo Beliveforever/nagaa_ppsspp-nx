@@ -15,6 +15,9 @@ int DialogButton(float x, float y);
 bool DismissNotice(float x, float y);
 int Poll(int *index, bool *changed);
 bool MenuPressed();
+void SpeedButton(bool down, bool allowed);
+void StopSpeed();
+int ActiveSpeed();
 void ApplyBindings();
 void RecordHeap(const char *phase);
 }

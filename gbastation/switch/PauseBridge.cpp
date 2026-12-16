@@ -140,9 +140,10 @@ static NoticeKind Kind(const OnScreenDisplay::Entry &entry) {
 static void Notices(VulkanContext *vk, VkRenderPass pass) {
 	hits.clear();
 	const auto entries = g_OSD.Entries();
-	if (entries.empty()) return;
+	const int speed = visible ? -1 : ActiveSpeed();
+	if (entries.empty() && speed < 0) return;
 	const double now = time_now_d();
-	WoNotice notices[3]{};
+	WoNotice notices[4]{};
 	const OnScreenDisplay::Entry *sources[3]{};
 	int count = 0;
 	for (const auto &entry : entries) {
@@ -162,10 +163,15 @@ static void Notices(VulkanContext *vk, VkRenderPass pass) {
 		notices[count++] = {kind, label, entry.text2.c_str(), alpha, progress};
 		if (dialog) break;
 	}
+	const int interactive = count;
+	if (speed >= 0 && (!count || (notices[0].kind != NoticeKind::Alert && notices[0].kind != NoticeKind::Confirm))) {
+		const char *label = speed == 0 ? "无限制" : speed == 150 ? "1.5×" : speed == 300 ? "3×" : speed == 400 ? "4×" : "2×";
+		notices[count++] = {NoticeKind::Rate, label, "", 1.f, -1.f};
+	}
 	if (!count) return;
 	Setup(vk, pass);
 	if (!psp_notices_draw(notices, count, vk->GetBackbufferWidth(), vk->GetBackbufferHeight(), now)) return;
-	for (int i = 0; i < count; ++i) {
+	for (int i = 0; i < interactive; ++i) {
 		const auto &n = notices[i];
 		if (n.right > n.left)
 			hits.push_back({n.left, n.top, n.right, n.bottom, sources[i]->startTime, sources[i]->id});

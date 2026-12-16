@@ -707,6 +707,9 @@ void EmuScreen::focusChanged(ScreenFocusChange focusChange) {
 	}
 	switch (focusChange) {
 	case ScreenFocusChange::FOCUS_LOST_TOP:
+#ifdef WOPLAY_SWITCH_MODULE
+		WoPSP::StopSpeed();
+#endif
 		g_Config.TimeTracker().Stop(gameID);
 		break;
 	case ScreenFocusChange::FOCUS_BECAME_TOP:
@@ -1309,6 +1312,10 @@ void EmuScreen::ProcessVKey(VirtKey virtKey, bool down) {
 		}
 		break;
 	case VIRTKEY_FASTFORWARD:
+#ifdef WOPLAY_SWITCH_MODULE
+		WoPSP::SpeedButton(down, !bootPending_ && screenManager()->topScreen() == this &&
+			(!down || !NetworkWarnUserIfOnlineAndCantSpeed()));
+#else
 		if (down && !NetworkWarnUserIfOnlineAndCantSpeed() && !bootPending_) {
 			/*
 			// This seems like strange behavior. Commented it out.
@@ -1320,6 +1327,7 @@ void EmuScreen::ProcessVKey(VirtKey virtKey, bool down) {
 		} else {
 			PSP_CoreParameter().fastForward = false;
 		}
+#endif
 		break;
 
 	case VIRTKEY_SPEED_CUSTOM1:
@@ -1879,6 +1887,8 @@ void EmuScreen::update() {
 #ifdef WOPLAY_SWITCH_MODULE
 	if (screenManager()->topScreen() == this && PSP_IsInited() && !bootPending_) {
 		wo_game_frame(1);
+		if (WoPSP::ActiveSpeed() >= 0 && !NetworkAllowSpeedControl())
+			WoPSP::StopSpeed();
 		if (WoPSP::MenuPressed())
 			pauseTrigger_ = true;
 	}

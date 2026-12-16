@@ -17,7 +17,7 @@ Use the layout with GBAStationEX, mesa-switch, woplay-mgba, woplay-snes9x and wo
 ```bash
 export SWITCH_MESA_PREFIX="$PWD/../mesa-switch/mesa-unified-install-26.3.1/opt/devkitpro/portlibs/switch"
 WOPLAY_SWITCH_MODULE=ON WOPLAY_LOCAL_MESA=1 bash scripts/build-switch.sh
-python -B ../GBAStationEX/tools/cores/native/package.py . switch build-woplay-switch/PPSSPP.nro ../release/switch/modules/ppsspp/ppsspp-1.1.15-switch.zip
+python -B ../GBAStationEX/tools/cores/native/package.py . switch build-woplay-switch/PPSSPP.nro ../release/switch/modules/ppsspp/ppsspp-1.1.16-switch.zip
 ```
 
 The script builds the shared menu in build-woplay-menu before linking the emulator. Rebuild that target after changing the shared SDK or a postprocessing shader. The menu object exports only the bridge functions because PPSSPP links its own ImGui and glslang. The hardware build uses the regular PSP memory map. The separate WOPLAY_EDEN_TEST build uses masked PSP memory and disables NVK constant buffers for Eden. Leave it off for hardware. The hardware module only prepares LSFG at boot when both the game's setting and the shared Lossless.dll are present. Restart the game to enable LSFG after a launch without it.
@@ -38,7 +38,7 @@ Use a clean staging directory for WOPLAY_PSP_RUNTIME with the Windows WoPlay mod
 ```bash
 cmake -S gbastation/windows -B build-woplay-host-windows -G Ninja -DCMAKE_BUILD_TYPE=Release -DWOPLAY_PSP_RUNTIME="$WOPLAY_PSP_RUNTIME"
 cmake --build build-woplay-host-windows --target woplay-ppsspp woplay-ppsspp-launcher
-python -B gbastation/windows/package.py "$WOPLAY_PSP_RUNTIME" build-woplay-host-windows ../release/windows-x64/modules/ppsspp/ppsspp-1.1.15-windows-x64.zip
+python -B gbastation/windows/package.py "$WOPLAY_PSP_RUNTIME" build-woplay-host-windows ../release/windows-x64/modules/ppsspp/ppsspp-1.1.16-windows-x64.zip
 ```
 
 ## Rewind and save groups
@@ -56,3 +56,9 @@ A game inherits the global choice until the user sets a game override. The host 
 ## Check a candidate
 
 Launch through a WoPlay session. Open the menu with ZL + ZR or F1 on Windows. Visit multiplayer, back out, save and load a manual slot, then exit and check the independent automatic slot on the next launch. Test a real Ad Hoc session on two devices. On Switch, check repeated exits to WoPlay and exits to HOME from a shortcut on hardware.
+
+## Fast-forward and undo
+
+The Speed tab selects hold or toggle, 1.5×, 2× (default), 3×, 4× or uncapped speed, and relative volume. The upper right badge indicates the requested rate. Opening the menu ends fast-forward.
+
+After loading a slot, double-tap ZL within three seconds to restore the previous progress. On Windows double-tapping F9 also works. The undo snapshot stays in memory and expires automatically. Disable this feature separately from backups of overwritten save slots.

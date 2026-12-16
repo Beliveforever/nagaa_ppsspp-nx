@@ -1,5 +1,6 @@
 """Build the WoPlay Switch schema using PPSSPP configuration declarations."""
 import json
+from fast_forward import options as fast_forward_options
 import re
 from pathlib import Path
 
@@ -17,8 +18,7 @@ pages = {
     "textures": ("TexScalingLevel", "TexScalingType", "TexDeposterize", "ReplaceTextures",
         "ReplacementTextureLoadSpeed",),
     "performance": ("SkipBufferEffects", "SkipGPUReadbackMode", "BloomHack", "DepthRasterMode",),
-    "speed": ("AltSpeedPercent", "AltSpeedPercent2", "AnalogAltSpeedPercent",),
-    "audio": ("Enable", "GameVolume", "ReverbRelativeVolume", "AltSpeedRelativeVolume",
+    "audio": ("Enable", "GameVolume", "ReverbRelativeVolume",
         "AchievementVolume", "AudioSyncMode", "FillAudioGaps",),
     "system": ("PSPModel", "NickName", "GameLanguage", "ButtonPreference",
         "ParamTimeFormat", "ParamDateFormat", "DayLightSavings", "MemStickSize",),
@@ -33,15 +33,13 @@ pages = {
         "QuickChat4", "QuickChat5",),
 }
 groups = {"general": "General", "cpu": "CPU", "graphics": "Graphics", "textures": "Graphics",
-          "performance": "Graphics", "speed": "Graphics", "audio": "Sound", "system": "SystemParam",
+          "performance": "Graphics", "audio": "Sound", "system": "SystemParam",
           "controls": "Control", "network": "Network"}
 # These keys use string storage in deployed modules. Keep that wire format for
 # WoPlay 1.2.7, but describe the editor and the fresh-install fallback separately.
 percent = {
-    "AltSpeedPercent": (-1, 1000, 5, 0), "AltSpeedPercent2": (-1, 1000, 5, -1),
-    "AnalogAltSpeedPercent": (1, 1000, 5, 400),
     "GameVolume": (0, 100, 1, 100), "ReverbRelativeVolume": (0, 200, 1, 100),
-    "AltSpeedRelativeVolume": (0, 100, 1, 100), "AchievementVolume": (0, 100, 1, 75),
+    "AchievementVolume": (0, 100, 1, 75),
 }
 native = {
     "EnableStateUndo": "True", "CPUCore": "1", "IOTimingMethod": "0", "InternalResolution": "0",
@@ -129,20 +127,19 @@ for group, keys in pages.items():
                                     [("@native", "核心默认"), ("False", "关闭"), ("True", "开启")]]))
     if options:
         title = {"general":"通用", "cpu":"处理器", "graphics":"图形", "textures":"纹理", "performance":"性能",
-                 "speed":"速度", "audio":"音频", "system":"系统", "controls":"控制", "network":"网络"}[group]
+                 "audio":"音频", "system":"系统", "controls":"控制", "network":"网络"}[group]
         tabs.append(dict(name=title, sections=[dict(title=title, options=options)]))
 tabs[0]["sections"][0]["options"].append(dict(key="WoPlay/LegacyStateGroup", label="读取旧版即时存档",
     type="enum", default="manual", choices=[dict(value=v, label=l) for v,l in
         [("manual","手动存档"),("cycle","循环存档"),("resume","继续游戏存档")]]))
 # WoPlay-native actions and bindings are not PPSSPP INI entries.
 labels = {
-    "通用": "即时存档栏位数 撤销存档 读档前确认 截图模式 使用PNG截图 启用金手指 启用插件 精确报告剩余空间 读取旧版即时存档",
+    "通用": "即时存档栏位数 保留覆盖前的存档 读档前确认 截图模式 使用PNG截图 启用金手指 启用插件 精确报告剩余空间 读取旧版即时存档",
     "处理器": "处理器核心 CPU频率 快速内存 I/O时序",
     "图形": "内部渲染分辨率 多重采样 垂直同步 低延迟显示 并行帧数 跳帧 自动跳帧 重复帧 纹理过滤 智能2D过滤 各向异性过滤 LSFG补帧 LSFG性能模式",
     "纹理": "纹理放大倍数 纹理放大算法 去除色阶 纹理替换 替换纹理加载速度",
     "性能": "跳过缓冲区效果 GPU回读模式 光晕效果 深度光栅化",
-    "速度": "备用速度 备用速度2 模拟快进速度",
-    "音频": "启用声音 游戏音量 混响音量 快进音量 成就音量 音频同步 填补音频间隙",
+    "音频": "启用声音 游戏音量 混响音量 成就音量 音频同步 填补音频间隙",
     "系统": "PSP型号 昵称 系统语言 确认按键 时间格式 日期格式 夏令时 记忆棒容量",
     "控制": "模拟摇杆限制死区 扳机阈值 摇杆阈值 连发间隔 屏幕触控按钮 触控样式 触控透明度 触控隐藏延时 禁用方向键斜向 摇杆自动回中 固定触控方向键",
     "网络": "启用无线网络 内置AdHoc服务器 AdHoc服务器地址 中继模式 使用UDP 可靠PDP传输 端口偏移 网络用户名 自动DNS 首选DNS 最小超时 强制首次连接 启用联机聊天 聊天按钮位置 聊天窗口位置 聊天时间戳 快捷聊天 快捷消息1 快捷消息2 快捷消息3 快捷消息4 快捷消息5",
@@ -165,6 +162,8 @@ for tab in tabs:
         tab["pausePage"] = "display"
 tabs[0]["sections"][0]["options"][:0] = [
     dict(key="save_on_exit", label="退出时自动存档", type="bool", default=True),
+    dict(key="undo_load_state", label="取消读档功能", type="bool", default=True,
+         description="读档成功后 3 秒内双击 ZL，可恢复读档前的进度。"),
     dict(key="rewind_interval_seconds", label="倒带记录间隔（秒）", type="int", min=1, max=10, step=1, default=2,
          description="绑定倒带快捷键后开始记录。间隔越短，记录越频繁。"),
     dict(key="rewind_max_frames", label="倒带记录数量（帧）", type="int", min=5, max=20, step=1, default=10,
@@ -195,6 +194,7 @@ def setting(key, label, default, *, values=None, bounds=None, restart=False):
     return item
 
 
+tabs.insert(5, dict(name="速度", sections=[dict(title="倍速", options=fast_forward_options())]))
 by_title = {tab["name"]: tab["sections"] for tab in tabs}
 by_title["音频"][0]["options"][:0] = [
     setting("Sound/SwitchAudioBackend", "音频后端", 0, values=["audren", "audout"], restart=True),

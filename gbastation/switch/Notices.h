@@ -2,7 +2,7 @@
 #pragma once
 
 // Keep the emulator and WoPlay ImGui builds isolated.
-enum class NoticeKind { Info, Success, Warning, Error, Progress, Menu, Speed, Save, Load, Alert, Confirm };
+enum class NoticeKind { Info, Success, Warning, Error, Progress, Menu, Speed, Save, Load, Alert, Confirm, Rate };
 struct WoNotice {
 	NoticeKind kind;
 	const char *text;

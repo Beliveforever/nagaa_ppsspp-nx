@@ -144,6 +144,9 @@ namespace SaveState {
 	bool CanRewind();
 #ifdef WOPLAY_SWITCH_MODULE
 	void DiscardRewind();
+	void SetRecentLoadEnabled(bool enabled);
+	double RecentLoadDeadline(double now);
+	void UndoRecentLoad();
 	void SetRewindLimit(int limit);
 	void MeasureRewind(WoPspMenu &menu);
 	std::vector<WoPSP::Point> RewindPoints();
