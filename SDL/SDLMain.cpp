@@ -2837,7 +2837,6 @@ int main(int argc, char *argv[]) {
 	if (!forwarderLaunchError.empty())
 		g_OSD.Show(OSDType::MESSAGE_ERROR, "Could not launch game", forwarderLaunchError, 8.0f);
 #else
-	WoPlayLogThreadAffinity("startup");
 	const u64 graphicsStart = armGetSystemTick();
 #endif
 #if defined(__SWITCH2__)
