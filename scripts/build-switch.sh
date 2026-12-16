@@ -24,8 +24,8 @@ SDL_RECIPE_VERSION="3"
 FFMPEG_REPOSITORY="https://github.com/hrydgard/ppsspp-ffmpeg.git"
 FFMPEG_REVISION="1e3b4965632f60b1d85360261d1b9dd45444bc71"
 FFMPEG_RECIPE_VERSION="9"
-MESA_VERSION="26.2.7"
-MESA_SDK_SHA256="6c919eb1bbb7df5729940b5b4ecaa5e0daaa05bd06ebde9f5b676ce6c3eff04b"
+MESA_VERSION="26.3.1"
+MESA_SDK_SHA256="4d33714708da929d3142fa105f3cbe5e077c3556af37b9d1edf0e2b4ad19f03c"
 
 # Every recursive removal is restricted to generated directories under this checkout.
 remove_build_dirs() {
@@ -74,7 +74,7 @@ done
 [[ "${WOPLAY_SWITCH_MODULE:-OFF}" == ON || -n "$UAM_HOST_PYTHON" ]] || { echo "Deko3D requires host Python with Mako. Install python-mako or set UAM_PYTHON." >&2; exit 1; }
 
 JOBS="${JOBS:-16}"
-SWITCH_RELEASE_VERSION="${PPSSPP_SWITCH_RELEASE_VERSION:-1.1.11}"
+SWITCH_RELEASE_VERSION="${PPSSPP_SWITCH_RELEASE_VERSION:-1.1.12}"
 
 case "$JOBS" in
 	''|*[!0-9]*) echo "JOBS must be a positive integer" >&2; exit 2 ;;
@@ -90,7 +90,7 @@ for tool in cmake git make ninja sha256sum tar bison flex realpath aarch64-none-
 done
 
 [[ -f "$DEVKITPRO/cmake/Switch.cmake" ]] || { echo "Missing devkitPro Switch toolchain" >&2; exit 1; }
-[[ -f "$MESA_PREFIX/lib/cmake/Vulkan/VulkanConfig.cmake" ]] || { echo "Set SWITCH_MESA_SDK to mesa-26.2.7-switch-unified-horizon-sdk.zip, or SWITCH_MESA_PREFIX to its extracted portlibs/switch directory" >&2; exit 1; }
+[[ -f "$MESA_PREFIX/lib/cmake/Vulkan/VulkanConfig.cmake" ]] || { echo "Set SWITCH_MESA_SDK to mesa-$MESA_VERSION-switch-unified-horizon-sdk.zip, or SWITCH_MESA_PREFIX to its extracted portlibs/switch directory" >&2; exit 1; }
 if [[ "${WOPLAY_LOCAL_MESA:-0}" == 1 ]]; then
 	MESA_BUILD_ID="$(sha256sum "$MESA_PREFIX/lib/libvulkan.a" "$MESA_PREFIX/lib/libEGL.a" | sha256sum | cut -d' ' -f1)"
 else

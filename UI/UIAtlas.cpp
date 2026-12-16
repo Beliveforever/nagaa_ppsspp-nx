@@ -15,6 +15,8 @@
 #include "Common/Thread/ParallelLoop.h"
 #include "Common/Log.h"
 #include "Common/Data/Convert/ColorConv.h"
+#include "Common/Data/Text/I18n.h"
+#include "Common/System/OSD.h"
 #include "Core/Util/PathUtil.h"
 
 #include "UI/UIAtlas.h"
@@ -84,7 +86,27 @@ static const ImageMeta g_uiImageIDs[] = {
 	{"I_LARGE_LIST", false},
 	{"I_LOGO", false},
 #if defined(PPSSPP_SWITCH_SDL_LAUNCHER)
-	{"I_LSFG_LOGO", false},
+	{"I_QM_PLAY", false},
+	{"I_QM_SAVE", false},
+	{"I_QM_SETTINGS", false},
+	{"I_QM_DISPLAY", false},
+	{"I_QM_SOUND", false},
+	{"I_QM_PAD", false},
+	{"I_QM_NETWORK", false},
+	{"I_QM_SYSTEM", false},
+	{"I_QM_CUP", false},
+	{"I_QM_CHEATS", false},
+	{"I_QM_EXIT", false},
+	{"I_QM_FRAMES", false},
+	{"I_QM_UNDO", false},
+	{"I_QM_REWIND", false},
+	{"I_QM_DELETE", false},
+	{"I_QM_LAYOUT", false},
+	{"I_QM_DISC", false},
+	{"I_QM_INFO", false},
+	{"I_QM_PLAYERS", false},
+	{"I_QM_BACK", false},
+	{"I_QM_BEHIND", false},
 #endif
 	{"I_ICON", false},
 	{"I_ICON_GOLD", false},
@@ -117,6 +139,7 @@ static const ImageMeta g_uiImageIDs[] = {
 	{"I_E", true},
 	{"I_F", true},
 	{"I_FOLDER_OPEN", false},
+	{"I_MOVE_TO_FOLDER", false},
 	{"I_WARNING", false},
 	{"I_TRASHCAN", false},
 	{"I_PLUS", false},
@@ -214,6 +237,7 @@ static const ImageMeta g_uiImageIDs[] = {
 	{"I_LANGUAGE", false},
 	{"I_VR", false},
 	{"I_XMB", false},
+	{"I_CLOUD_DOWNLOAD", false},
 };
 
 static std::string PNGNameFromID(std::string_view id) {
@@ -303,7 +327,7 @@ static bool RasterizeSVG(std::string_view filename, float dpiScale, int maxTextu
 		float scale = dpiScale;
 		int maxSide = (int)(std::max(image->width, image->height) * scale);
 		if (maxTextureSize > 0 && maxSide > maxTextureSize) {
-			float newScale = (float)maxTextureSize / (float)maxSide;
+			float newScale = (float)maxTextureSize / std::max(image->width, image->height);
 			INFO_LOG(Log::G3D, "Reducing SVG scale from %0.2f to %0.2f to fit in max texture size", scale, newScale);
 			scale = newScale;
 		}
@@ -424,6 +448,19 @@ static void GenerateRoundRectCorner(Image &img, float radius, float thickness, f
 	}
 }
 
+// An assets folder left over from an older version is the usual cause (a portable install updated by
+// copying in a new binary, say). Without buttons.svg the touch controls have no graphics, so say so loudly.
+static void ShowMissingUIImagesError(const char *filename) {
+	ERROR_LOG(Log::G3D, "%s is missing or broken - is the assets folder out of date?", filename);
+	static bool shown = false;
+	if (shown) {
+		return;
+	}
+	shown = true;
+	auto err = GetI18NCategory(I18NCat::ERRORS);
+	g_OSD.Show(OSDType::MESSAGE_ERROR, ApplySafeSubstitutions(err->T("UIImagesMissing", "Couldn't load %1. The assets folder may be from an older version of PPSSPP: reinstall it."), filename), 30.0f);
+}
+
 static bool GenerateUIAtlasImage(Atlas *atlas, float dpiScale, Image *dest, int maxTextureSize, const ImageMeta *imageIDs, size_t imageCount) {
 	Bucket bucket;
 
@@ -439,17 +476,26 @@ static bool GenerateUIAtlasImage(Atlas *atlas, float dpiScale, Image *dest, int 
 	std::vector<Image> images(imageCount);
 
 	if (!RasterizeSVG("ui_images/images.svg", dpiScale, maxTextureSize, imageIDs, imageCount, &images)) {
+		ShowMissingUIImagesError("ui_images/images.svg");
 		return false;
 	}
+#if defined(PPSSPP_SWITCH_SDL_LAUNCHER)
+	if (!RasterizeSVG("launcher/quick_menu.svg", dpiScale, maxTextureSize, imageIDs, imageCount, &images)) {
+		ShowMissingUIImagesError("launcher/quick_menu.svg");
+	}
+#endif
+	// Without buttons.svg we still build the atlas, with the button images empty (or from an old images.svg that
+	// still has them). Failing here would leave the UI with no atlas at all.
+	bool buttonsLoaded = false;
 	Path customButtons = GetSysDirectory(DIRECTORY_SYSTEM) / "buttons.svg";
 	if (File::Exists(customButtons)) {
-		if (!RasterizeSVG(customButtons.c_str(), dpiScale, maxTextureSize, imageIDs, imageCount, &images)) {
-			return false;
+		buttonsLoaded = RasterizeSVG(customButtons.c_str(), dpiScale, maxTextureSize, imageIDs, imageCount, &images);
+		if (!buttonsLoaded) {
+			WARN_LOG(Log::G3D, "Failed to load %s, using the built-in buttons", customButtons.c_str());
 		}
-	} else {
-		if (!RasterizeSVG("ui_images/buttons.svg", dpiScale, maxTextureSize, imageIDs, imageCount, &images)) {
-			return false;
-		}
+	}
+	if (!buttonsLoaded && !RasterizeSVG("ui_images/buttons.svg", dpiScale, maxTextureSize, imageIDs, imageCount, &images)) {
+		ShowMissingUIImagesError("ui_images/buttons.svg");
 	}
 	Instant shadowStart = Instant::Now();
 
@@ -498,11 +544,6 @@ static bool GenerateUIAtlasImage(Atlas *atlas, float dpiScale, Image *dest, int 
 			GenerateRoundRectCorner(img, imageIDs[i].cornerRadius, imageIDs[i].cornerThickness, dpiScale);
 		} else {
 			std::string name = "ui_images/";
-#if defined(PPSSPP_SWITCH_SDL_LAUNCHER)
-			if (imageIDs[i].id == "I_LSFG_LOGO") {
-				name = "launcher/";
-			}
-#endif
 			std::string pngName = PNGNameFromID(imageIDs[i].id);
 			name.append(pngName);
 			bool success = img.LoadPNG(name.c_str());
@@ -560,10 +601,17 @@ static bool GenerateUIAtlasImage(Atlas *atlas, float dpiScale, Image *dest, int 
 
 static Image g_cachedUIAtlasImage;
 static float g_cachedDpiScale = 0.0f;
+static bool g_uiAtlasFailed = false;
 
 // The caller must cache the Atlas.
 Draw::Texture *GenerateUIAtlas(Draw::DrawContext *draw, Atlas *atlas, float dpiScale, bool invalidate) {
 	if (g_cachedUIAtlasImage.IsEmpty() || dpiScale != g_cachedDpiScale || invalidate) {
+		// UIContext asks again every frame while it has no texture. Rasterizing the SVGs is far too slow
+		// for that, so don't retry a failure until something changes.
+		if (g_uiAtlasFailed && dpiScale == g_cachedDpiScale && !invalidate) {
+			return nullptr;
+		}
+
 		INFO_LOG(Log::G3D, "Regenerating atlas (empty: %s). Dpi scale (changed: %s): %0.2f (invalidate=%d)",
 			g_cachedUIAtlasImage.IsEmpty() ? "true" : "false", dpiScale != g_cachedDpiScale ? "true" : "false", dpiScale, invalidate);
 
@@ -577,8 +625,11 @@ Draw::Texture *GenerateUIAtlas(Draw::DrawContext *draw, Atlas *atlas, float dpiS
 		g_cachedUIAtlasImage.clear();
 		if (!GenerateUIAtlasImage(atlas, dpiScale, &g_cachedUIAtlasImage, draw->GetDeviceCaps().maxTextureSize, imageIDs.data(), imageIDs.size())) {
 			ERROR_LOG(Log::G3D, "Failed to generate UI atlas!");
+			g_uiAtlasFailed = true;
+			g_cachedDpiScale = dpiScale;
 			return nullptr;
 		}
+		g_uiAtlasFailed = false;
 	}
 
 	g_cachedDpiScale = dpiScale;

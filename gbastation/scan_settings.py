@@ -1,11 +1,37 @@
-"""Build the Switch module schema from the SDL launcher's supported INI keys."""
+"""Build the WoPlay Switch schema using PPSSPP configuration declarations."""
 import json
 import re
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
 config = (root / "Core/Config.cpp").read_text(encoding="utf8")
-launcher = (root / "SDL/SwitchLauncherUtil.h").read_text(encoding="utf8").split("LauncherSettingKeys(")[1]
+# Keep deployed INI sections and order stable across changes to the standalone launcher.
+pages = {
+    "general": ("AutoLoadSaveState", "SaveStateSlotCount", "EnableStateUndo", "ConfirmLoadState",
+        "RewindSnapshotInterval", "ScreenshotMode", "ScreenshotsAsPNG", "EnableCheats",
+        "EnablePlugins", "ReportAccurateFreeStorageSpace",),
+    "cpu": ("CPUCore", "CPUSpeed", "FastMemoryAccess", "IOTimingMethod",),
+    "graphics": ("GraphicsBackend", "InternalResolution", "MultiSampleLevel", "VerticalSync",
+        "LowLatencyPresent", "InflightFrames", "FrameSkip", "AutoFrameSkip",
+        "RenderDuplicateFrames", "TextureFiltering", "Smart2DTexFiltering", "AnisotropyLevel",),
+    "textures": ("TexScalingLevel", "TexScalingType", "TexDeposterize", "ReplaceTextures",
+        "ReplacementTextureLoadSpeed",),
+    "performance": ("SkipBufferEffects", "SkipGPUReadbackMode", "BloomHack", "DepthRasterMode",),
+    "speed": ("AltSpeedPercent", "AltSpeedPercent2", "AnalogAltSpeedPercent",),
+    "audio": ("Enable", "GameVolume", "ReverbRelativeVolume", "AltSpeedRelativeVolume",
+        "AchievementVolume", "AudioSyncMode", "FillAudioGaps",),
+    "system": ("PSPModel", "NickName", "GameLanguage", "ButtonPreference",
+        "ParamTimeFormat", "ParamDateFormat", "DayLightSavings", "MemStickSize",),
+    "controls": ("AnalogLimiterDeadzone", "AnalogTriggerThreshold", "AnalogStickThreshold", "RapidFileInterval",
+        "ShowTouchControls", "TouchButtonStyle", "TouchButtonOpacity", "TouchButtonHideSeconds",
+        "DisableDpadDiagonals", "AutoCenterTouchAnalog", "StickyTouchDPad",),
+    "network": ("EnableWlan", "EnableAdhocServer", "proAdhocServer", "AdhocServerRelayMode",
+        "AdhocUseUdp", "AdhocRelayModeEnetPdpReliable", "PortOffset", "InfrastructureUsername",
+        "InfrastructureAutoDNS", "PrimaryDNSServer", "MinTimeout", "ForcedFirstConnect",
+        "EnableNetworkChat", "ChatButtonPosition", "ChatScreenPosition", "ChatTimestamps",
+        "EnableQuickChat", "QuickChat1", "QuickChat2", "QuickChat3",
+        "QuickChat4", "QuickChat5",),
+}
 groups = {"general": "General", "cpu": "CPU", "graphics": "Graphics", "textures": "Graphics",
           "performance": "Graphics", "speed": "Graphics", "audio": "Sound", "system": "SystemParam",
           "controls": "Control", "network": "Network"}
@@ -47,12 +73,13 @@ labels_by_key = {
     "ChatScreenPosition": "左下 下方 右下 左上 上方 右上",
 }
 tabs = []
-for group, body in re.findall(r'static const std::vector<std::string_view> (\w+)\{(.*?)\};', launcher, re.S):
+for group, keys in pages.items():
     options = []
-    for key in re.findall(r'"([^"]+)"', body):
+    for key in keys:
         if key in ("RewindSnapshotInterval", "GraphicsBackend", "AutoLoadSaveState"):
             continue
-        declaration = re.search(r'ConfigSetting\("' + key + r'",[^\n]+(?:\n\s*\.[^\n]+)*', config)
+        ini_key = "FastMemoryAccessDebug" if key == "FastMemoryAccess" else key
+        declaration = re.search(r'ConfigSetting\("' + ini_key + r'",[^\n]+(?:\n\s*\.[^\n]+)*', config)
         if not declaration:
             raise ValueError(key)
         spec = declaration.group()
@@ -142,6 +169,66 @@ tabs[0]["sections"][0]["options"][:0] = [
 tabs[2]["sections"][0]["options"].append(dict(
     key="Graphics/PrecompilePipelinesOnBoot", label="启动时预编译管线", type="enum", default="False",
     choices=[dict(value="False", label="关闭"), dict(value="True", label="开启")]))
+# Settings exposed by the Switch host independently of the standalone SDL pages.
+def setting(key, label, default, *, values=None, bounds=None, restart=False):
+    ini_key = key.split("/")[1]
+    if f'ConfigSetting("{ini_key}",' not in config:
+        raise ValueError(key)
+    item = dict(key=key, label=label, default=default)
+    if bounds:
+        low, high, step = bounds
+        item.update(type="int" if isinstance(default, int) else "float", min=low, max=high, step=step)
+    elif values:
+        item.update(type="enum", default=str(default),
+                    choices=[dict(value=str(i), label=name) for i, name in enumerate(values)])
+    else:
+        item.update(type="enum", default=str(default),
+                    choices=[dict(value="False", label="关闭"), dict(value="True", label="开启")])
+    if values and len(values) > 4:
+        item["menu_stepper"] = True
+    if restart:
+        item["restart"] = True
+    return item
+
+
+by_title = {tab["name"]: tab["sections"] for tab in tabs}
+by_title["音频"][0]["options"][:0] = [
+    setting("Sound/SwitchAudioBackend", "音频后端", 0, values=["audren", "audout"], restart=True),
+    setting("Sound/SwitchAudioBuffer", "音频缓冲", 1, values=["小 · 低延迟", "中 · 均衡", "大 · 更稳定"], restart=True),
+]
+by_title["处理器"][0]["options"].extend([
+    setting("General/ForceLagSync2", "低延迟 CPU 时序", False),
+    setting("General/CacheFullIsoInRam", "将完整 ISO 缓存到内存", False, restart=True),
+])
+by_title["通用"][0]["options"].append(
+    setting("General/GameBootAnimation", "PSP 启动动画", True, restart=True))
+graphics = by_title["图形"][0]["options"]
+graphics.insert(5, setting("Graphics/LimitFrameRateTo30", "限制到 30 FPS", 0, values=["自动", "始终", "关闭"]))
+for option in graphics:
+    if option["key"] in ("Graphics/SwitchFrameGeneration", "Graphics/SwitchFrameGenerationPerformance"):
+        option["restart"] = True
+by_title["控制"][:0] = [
+    dict(title="摇杆校准", options=[
+        setting("Control/AnalogDeadzone", "摇杆死区", 0.1, bounds=(0, 0.95, 0.01)),
+        setting("Control/AnalogSensitivity", "摇杆灵敏度", 1.1, bounds=(0.1, 3, 0.05)),
+        setting("Control/AnalogDeadzoneShape", "死区形状", 1, values=["圆形", "方形", "十字形"]),
+        setting("Control/AnalogAxialDeadzone", "轴向反死区", 0.0, bounds=(0, 0.5, 0.01)),
+        setting("Control/AnalogInverseDeadzone", "最小输出半径", 0.0, bounds=(0, 0.5, 0.01)),
+        setting("Control/AnalogResponseCurve", "响应曲线", 0, values=["线性", "灵敏", "平缓", "宽幅"]),
+    ]),
+    dict(title="体感控制", options=[
+        setting("Control/TiltInputEnabled", "启用体感", False),
+        setting("Control/TiltInputType", "映射目标", 1,
+                values=["关闭", "左摇杆", "方向键", "动作键", "L / R", "右摇杆"]),
+        setting("Control/TiltUseGyro", "使用陀螺仪", True),
+        setting("Control/TiltSensitivityX", "水平灵敏度", 60, bounds=(10, 200, 5)),
+        setting("Control/TiltSensitivityY", "垂直灵敏度", 60, bounds=(10, 200, 5)),
+        setting("Control/TiltInvertX", "反转水平轴", False),
+        setting("Control/TiltInvertY", "反转垂直轴", False),
+        setting("Control/TiltAnalogDeadzoneRadius", "体感死区", 0.0, bounds=(0, 0.95, 0.01)),
+        setting("Control/TiltInverseDeadzone", "体感反死区", 0.0, bounds=(0, 0.5, 0.01)),
+    ]),
+]
 bindings = [["circle","圆圈 ○","A"],["cross","叉号 ×","B"],["triangle","三角 △","X"],["square","方块 □","Y"],["l","L","L"],["r","R","R"],["start","START","Plus"],["select","SELECT","Minus"],["up","方向键上","Up"],["down","方向键下","Down"],["left","方向键左","Left"],["right","方向键右","Right"],["analogUp","摇杆上","LStickUp"],["analogDown","摇杆下","LStickDown"],["analogLeft","摇杆左","LStickLeft"],["analogRight","摇杆右","LStickRight"],["fast","快进","StickR"],
             ["rewind","倒带","None"], ["quickSave","快速存档","None"], ["quickLoad","快速读档","None"]]
 tabs.append(dict(name="按键映射", sections=[dict(title="PSP", options=[
@@ -164,4 +251,11 @@ for name, opts in [
     ]),
 ]:
     tabs.append(dict(name=name,pausePage="display",displayTab=name,sections=[dict(title=name,options=opts)]))
+keys = [option["key"] for tab in tabs for section in tab["sections"] for option in section["options"]]
+if len(keys) != len(set(keys)) or {"resume_on_launch", "General/AutoLoadSaveState"} & set(keys):
+    raise ValueError("Duplicate or host-owned PPSSPP option")
+presets = json.loads((root / "gbastation/module.json").read_text(encoding="utf8"))["displayPresetOptions"]
+missing = set(presets) - set(keys)
+if missing:
+    raise ValueError(f"Unknown PPSSPP display preset options: {sorted(missing)}")
 (root / "gbastation/settings.json").write_text(json.dumps(dict(tabs=tabs), ensure_ascii=False, indent=2)+"\n", encoding="utf8")

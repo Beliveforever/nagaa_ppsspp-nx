@@ -17,21 +17,28 @@ Use the layout with GBAStationEX, mesa-switch, woplay-mgba, woplay-snes9x and wo
 ```bash
 export SWITCH_MESA_PREFIX="$PWD/../mesa-switch/mesa-unified-install-26.3.1/opt/devkitpro/portlibs/switch"
 WOPLAY_SWITCH_MODULE=ON WOPLAY_LOCAL_MESA=1 bash scripts/build-switch.sh
-python -B ../GBAStationEX/tools/cores/native/package.py . switch build-woplay-switch/PPSSPP.nro ../release/switch/modules/ppsspp/ppsspp-1.1.11-switch.zip
+python -B ../GBAStationEX/tools/cores/native/package.py . switch build-woplay-switch/PPSSPP.nro ../release/switch/modules/ppsspp/ppsspp-1.1.12-switch.zip
 ```
 
-The script builds the shared menu in build-woplay-menu before linking the emulator. Rebuild that target after changing the shared SDK or a postprocessing shader. The menu object exports only the bridge functions because PPSSPP links its own ImGui and glslang. The hardware build uses the regular PSP memory map. WOPLAY_EDEN_TEST is intended only for emulator tests and does not provide missing GPU instructions in the test emulator.
+The script builds the shared menu in build-woplay-menu before linking the emulator. Rebuild that target after changing the shared SDK or a postprocessing shader. The menu object exports only the bridge functions because PPSSPP links its own ImGui and glslang. The hardware build uses the regular PSP memory map. The separate WOPLAY_EDEN_TEST build uses masked PSP memory and disables NVK constant buffers for Eden. Leave it off for hardware. The hardware module only prepares LSFG at boot when both the game's setting and the shared Lossless.dll are present. Restart the game to enable LSFG after a launch without it.
 
-Run `python -B gbastation/scan_settings.py` after updating the launcher option list. Keep displayPresetOptions in module.json in sync with the display tabs. The multiplayer button opens the tab marked with `"multiplayer": true`.
+Run `python -B gbastation/scan_settings.py` after updating PPSSPP configuration declarations. WoPlay owns its tab order and maps the existing CPU/FastMemoryAccess option to the renamed FastMemoryAccessDebug INI key. Keep displayPresetOptions in module.json in sync with the display tabs. The multiplayer button opens the tab marked with `"multiplayer": true`.
 
 ## Windows
 
-Point WOPLAY_PSP_RUNTIME to a clean, extracted Windows PPSSPP module containing the libretro DLL, resources, settings and system files. Use a MinGW shell with the WoPlay Windows build dependencies.
+Build the libretro core from this checkout in a clean x64 Visual Studio developer shell with Ninja and CMake. Keep MinGW include and library paths out of the MSVC configuration.
+
+```bash
+cmake -S . -B build-woplay-libretro -G Ninja -DCMAKE_BUILD_TYPE=Release -DLIBRETRO=ON -DHEADLESS=OFF -DUNITTEST=OFF -DATLAS_TOOL=OFF -DUSE_SYSTEM_FFMPEG=OFF -DUSE_DISCORD=OFF -DUSE_MINIUPNPC=OFF -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl
+cmake --build build-woplay-libretro --target ppsspp_libretro
+```
+
+Use a clean staging directory for WOPLAY_PSP_RUNTIME with the Windows WoPlay module descriptor, settings, frontend libraries and UI resources. Copy the new build-woplay-libretro/ppsspp_libretro.dll and the contents of build-woplay-libretro/assets to the runtime root and system/PPSSPP respectively. Include the matching x64 MSVC redistributable DLLs. Build the WoPlay host in a MinGW shell with the WoPlay Windows build dependencies.
 
 ```bash
 cmake -S gbastation/windows -B build-woplay-host-windows -G Ninja -DCMAKE_BUILD_TYPE=Release -DWOPLAY_PSP_RUNTIME="$WOPLAY_PSP_RUNTIME"
 cmake --build build-woplay-host-windows --target woplay-ppsspp woplay-ppsspp-launcher
-python -B gbastation/windows/package.py "$WOPLAY_PSP_RUNTIME" build-woplay-host-windows ../release/windows-x64/modules/ppsspp/ppsspp-1.1.11-windows-x64.zip
+python -B gbastation/windows/package.py "$WOPLAY_PSP_RUNTIME" build-woplay-host-windows ../release/windows-x64/modules/ppsspp/ppsspp-1.1.12-windows-x64.zip
 ```
 
 ## Switch automatic resume

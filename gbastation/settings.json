@@ -186,6 +186,23 @@
                   "label": "继续游戏存档"
                 }
               ]
+            },
+            {
+              "key": "General/GameBootAnimation",
+              "label": "PSP 启动动画",
+              "default": "True",
+              "type": "enum",
+              "choices": [
+                {
+                  "value": "False",
+                  "label": "关闭"
+                },
+                {
+                  "value": "True",
+                  "label": "开启"
+                }
+              ],
+              "restart": true
             }
           ]
         }
@@ -286,6 +303,39 @@
               ],
               "default": "@native",
               "menu_stepper": true
+            },
+            {
+              "key": "General/ForceLagSync2",
+              "label": "低延迟 CPU 时序",
+              "default": "False",
+              "type": "enum",
+              "choices": [
+                {
+                  "value": "False",
+                  "label": "关闭"
+                },
+                {
+                  "value": "True",
+                  "label": "开启"
+                }
+              ]
+            },
+            {
+              "key": "General/CacheFullIsoInRam",
+              "label": "将完整 ISO 缓存到内存",
+              "default": "False",
+              "type": "enum",
+              "choices": [
+                {
+                  "value": "False",
+                  "label": "关闭"
+                },
+                {
+                  "value": "True",
+                  "label": "开启"
+                }
+              ],
+              "restart": true
             }
           ]
         }
@@ -456,6 +506,26 @@
               ],
               "default": "@native",
               "restart": true
+            },
+            {
+              "key": "Graphics/LimitFrameRateTo30",
+              "label": "限制到 30 FPS",
+              "default": "0",
+              "type": "enum",
+              "choices": [
+                {
+                  "value": "0",
+                  "label": "自动"
+                },
+                {
+                  "value": "1",
+                  "label": "始终"
+                },
+                {
+                  "value": "2",
+                  "label": "关闭"
+                }
+              ]
             },
             {
               "key": "Graphics/FrameSkip",
@@ -637,7 +707,8 @@
                   "value": "True",
                   "label": "开启"
                 }
-              ]
+              ],
+              "restart": true
             },
             {
               "key": "Graphics/SwitchFrameGenerationPerformance",
@@ -658,7 +729,8 @@
                   "value": "True",
                   "label": "开启"
                 }
-              ]
+              ],
+              "restart": true
             },
             {
               "key": "Graphics/PrecompilePipelinesOnBoot",
@@ -995,6 +1067,44 @@
           "title": "音频",
           "options": [
             {
+              "key": "Sound/SwitchAudioBackend",
+              "label": "音频后端",
+              "default": "0",
+              "type": "enum",
+              "choices": [
+                {
+                  "value": "0",
+                  "label": "audren"
+                },
+                {
+                  "value": "1",
+                  "label": "audout"
+                }
+              ],
+              "restart": true
+            },
+            {
+              "key": "Sound/SwitchAudioBuffer",
+              "label": "音频缓冲",
+              "default": "1",
+              "type": "enum",
+              "choices": [
+                {
+                  "value": "0",
+                  "label": "小 · 低延迟"
+                },
+                {
+                  "value": "1",
+                  "label": "中 · 均衡"
+                },
+                {
+                  "value": "2",
+                  "label": "大 · 更稳定"
+                }
+              ],
+              "restart": true
+            },
+            {
               "key": "Sound/Enable",
               "label": "启用声音",
               "native_value": "True",
@@ -1308,6 +1418,229 @@
     {
       "name": "控制",
       "sections": [
+        {
+          "title": "摇杆校准",
+          "options": [
+            {
+              "key": "Control/AnalogDeadzone",
+              "label": "摇杆死区",
+              "default": 0.1,
+              "type": "float",
+              "min": 0,
+              "max": 0.95,
+              "step": 0.01
+            },
+            {
+              "key": "Control/AnalogSensitivity",
+              "label": "摇杆灵敏度",
+              "default": 1.1,
+              "type": "float",
+              "min": 0.1,
+              "max": 3,
+              "step": 0.05
+            },
+            {
+              "key": "Control/AnalogDeadzoneShape",
+              "label": "死区形状",
+              "default": "1",
+              "type": "enum",
+              "choices": [
+                {
+                  "value": "0",
+                  "label": "圆形"
+                },
+                {
+                  "value": "1",
+                  "label": "方形"
+                },
+                {
+                  "value": "2",
+                  "label": "十字形"
+                }
+              ]
+            },
+            {
+              "key": "Control/AnalogAxialDeadzone",
+              "label": "轴向反死区",
+              "default": 0.0,
+              "type": "float",
+              "min": 0,
+              "max": 0.5,
+              "step": 0.01
+            },
+            {
+              "key": "Control/AnalogInverseDeadzone",
+              "label": "最小输出半径",
+              "default": 0.0,
+              "type": "float",
+              "min": 0,
+              "max": 0.5,
+              "step": 0.01
+            },
+            {
+              "key": "Control/AnalogResponseCurve",
+              "label": "响应曲线",
+              "default": "0",
+              "type": "enum",
+              "choices": [
+                {
+                  "value": "0",
+                  "label": "线性"
+                },
+                {
+                  "value": "1",
+                  "label": "灵敏"
+                },
+                {
+                  "value": "2",
+                  "label": "平缓"
+                },
+                {
+                  "value": "3",
+                  "label": "宽幅"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "title": "体感控制",
+          "options": [
+            {
+              "key": "Control/TiltInputEnabled",
+              "label": "启用体感",
+              "default": "False",
+              "type": "enum",
+              "choices": [
+                {
+                  "value": "False",
+                  "label": "关闭"
+                },
+                {
+                  "value": "True",
+                  "label": "开启"
+                }
+              ]
+            },
+            {
+              "key": "Control/TiltInputType",
+              "label": "映射目标",
+              "default": "1",
+              "type": "enum",
+              "choices": [
+                {
+                  "value": "0",
+                  "label": "关闭"
+                },
+                {
+                  "value": "1",
+                  "label": "左摇杆"
+                },
+                {
+                  "value": "2",
+                  "label": "方向键"
+                },
+                {
+                  "value": "3",
+                  "label": "动作键"
+                },
+                {
+                  "value": "4",
+                  "label": "L / R"
+                },
+                {
+                  "value": "5",
+                  "label": "右摇杆"
+                }
+              ],
+              "menu_stepper": true
+            },
+            {
+              "key": "Control/TiltUseGyro",
+              "label": "使用陀螺仪",
+              "default": "True",
+              "type": "enum",
+              "choices": [
+                {
+                  "value": "False",
+                  "label": "关闭"
+                },
+                {
+                  "value": "True",
+                  "label": "开启"
+                }
+              ]
+            },
+            {
+              "key": "Control/TiltSensitivityX",
+              "label": "水平灵敏度",
+              "default": 60,
+              "type": "int",
+              "min": 10,
+              "max": 200,
+              "step": 5
+            },
+            {
+              "key": "Control/TiltSensitivityY",
+              "label": "垂直灵敏度",
+              "default": 60,
+              "type": "int",
+              "min": 10,
+              "max": 200,
+              "step": 5
+            },
+            {
+              "key": "Control/TiltInvertX",
+              "label": "反转水平轴",
+              "default": "False",
+              "type": "enum",
+              "choices": [
+                {
+                  "value": "False",
+                  "label": "关闭"
+                },
+                {
+                  "value": "True",
+                  "label": "开启"
+                }
+              ]
+            },
+            {
+              "key": "Control/TiltInvertY",
+              "label": "反转垂直轴",
+              "default": "False",
+              "type": "enum",
+              "choices": [
+                {
+                  "value": "False",
+                  "label": "关闭"
+                },
+                {
+                  "value": "True",
+                  "label": "开启"
+                }
+              ]
+            },
+            {
+              "key": "Control/TiltAnalogDeadzoneRadius",
+              "label": "体感死区",
+              "default": 0.0,
+              "type": "float",
+              "min": 0,
+              "max": 0.95,
+              "step": 0.01
+            },
+            {
+              "key": "Control/TiltInverseDeadzone",
+              "label": "体感反死区",
+              "default": 0.0,
+              "type": "float",
+              "min": 0,
+              "max": 0.5,
+              "step": 0.01
+            }
+          ]
+        },
         {
           "title": "控制",
           "options": [

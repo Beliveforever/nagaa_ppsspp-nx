@@ -336,6 +336,8 @@ int g_screenshotFailures;
 	}
 
 	static void WorkerLoop() {
+		// (the Switch does not time-slice it against the emulation thread it would otherwise share a core with)
+		SetCurrentThreadAffinity(ThreadAffinityRole::IO);
 		SetCurrentThreadName("SaveStateWorker");
 		// Savestates can be in Android's scoped storage, which goes through JNI.
 		AndroidJNIThreadContext jniContext;
@@ -509,7 +511,7 @@ int g_screenshotFailures;
 			CallbackRefused(op.callback);
 			return false;
 		}
-		// A game booted from a state alone (headless) runs without its disc. A state saved from that
+		// A game booted from a state alone (see bootFromState) runs without its disc. A state saved from that
 		// would hold the broken environment, and be no use with the game or without it.
 		if (op.type == OperationType::Save && PSP_CoreParameter().fileType == IdentifiedFileType::PPSSPP_SAVESTATE) {
 			ERROR_LOG(Log::SaveState, "Can't save a state while running from a state without its game");
@@ -545,8 +547,6 @@ int g_screenshotFailures;
 		}
 
 		rewindStates.NotifyState();
-		if (coreState == CoreState::CORE_RUNTIME_ERROR)
-			Core_Break(BreakReason::SavestateLoad, 0);
 		return Enqueue(op);
 	}
 
@@ -560,8 +560,6 @@ int g_screenshotFailures;
 		}
 
 		rewindStates.NotifyState();
-		if (coreState == CoreState::CORE_RUNTIME_ERROR)
-			Core_Break(BreakReason::SavestateSave, 0);
 		return Enqueue(op);
 	}
 
@@ -581,8 +579,6 @@ int g_screenshotFailures;
 		// Or a snapshot can be taken just before the rewind runs (after a long pause, say), and the
 		// rewind then restores that.
 		rewindStates.NotifyState();
-		if (coreState == CoreState::CORE_RUNTIME_ERROR)
-			Core_Break(BreakReason::SavestateRewind, 0);
 		return Enqueue(Operation(OperationType::Rewind, Path(), -1, callback));
 	}
 
@@ -1405,6 +1401,14 @@ int g_screenshotFailures;
 		});
 	}
 
+	// A loaded state replaces whatever crashed, so a core stopped on the crash runs again.
+	static void ClearExceptionAfterLoad() {
+		Core_ResetException();
+		if (coreState == CORE_RUNTIME_ERROR) {
+			Core_Resume();
+		}
+	}
+
 	// Returns false while the file is still being read.
 	static bool RunLoad(Operation &op) {
 		if (!op.read) {
@@ -1510,7 +1514,7 @@ int g_screenshotFailures;
 			metadata = SaveState::GetSaveFileDateAsString(op.path.GetFilename());
 
 			hasLoadedState = true;
-			Core_ResetException();
+			ClearExceptionAfterLoad();
 
 			if (op.slot >= 0)
 				message = SlotPrefix(op.slot) + message;
@@ -1564,7 +1568,7 @@ int g_screenshotFailures;
 			message = sc->T("Loaded State");
 			status = Status::SUCCESS;
 			hasLoadedState = true;
-			Core_ResetException();
+			ClearExceptionAfterLoad();
 		} else if (result == CChunkFileReader::ERROR_BROKEN_STATE) {
 			// Cripes.  Good news is, we might have more.  Let's try those too, better than a reset.
 			if (HandleLoadFailure(true, &metadata)) {
@@ -1572,7 +1576,7 @@ int g_screenshotFailures;
 				message = sc->T("Loaded State");
 				status = Status::SUCCESS;
 				hasLoadedState = true;
-				Core_ResetException();
+				ClearExceptionAfterLoad();
 			} else {
 				message = std::string(i18nLoadFailure) + " (" + errorString + ")";
 				status = Status::FAILURE;

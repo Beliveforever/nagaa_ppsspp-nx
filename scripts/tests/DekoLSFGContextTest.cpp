@@ -26,10 +26,10 @@ std::atomic_int s_sessionOverride{-1};
 std::atomic_uint32_t s_speedControlState{0};
 float s_flowScale = .25f;
 bool s_performanceMode = true;
-constexpr auto kShaderDllPath = "Lossless.dll";
+const char *SwitchLSFG_DllPath() { return "Lossless.dll"; }
 enum { UISTATE_MENU, UISTATE_INGAME } ui = UISTATE_INGAME;
 int GetUIState() { return ui; }
-bool FileReadable(const char *) { return installed; }
+bool SwitchLSFG_DllInstalled() { return installed; }
 bool EnableNvkNoCbuf() {
 	++nvkChanges;
 	return true;
@@ -288,9 +288,12 @@ int main() {
 	ui = UISTATE_MENU;
 	assert(!SwitchLSFG_PollDeko().active && SwitchLSFG_PollDeko().enabled);
 	ui = UISTATE_INGAME;
-	assert(!SwitchLSFG_RequestEnabled(true, 60) && SwitchLSFG_RequestEnabled(false, 60));
+	assert(SwitchLSFG_RequestEnabled(false));
 	assert(!SwitchLSFG_PollDeko().enabled);
-	assert(SwitchLSFG_RequestEnabled(true, 30) && SwitchLSFG_PollDeko().enabled);
+	assert(SwitchLSFG_RequestEnabled(true) && SwitchLSFG_PollDeko().enabled);
+	SwitchLSFG_SetDekoStatus(false, false);
+	assert(!SwitchLSFG_RequestEnabled(true) && SwitchLSFG_RequestEnabled(false));
+	SwitchLSFG_SetDekoStatus(true, false);
 	SwitchLSFG_ResetSession();
 	assert(SwitchLSFG_PollDeko().resetSession && !SwitchLSFG_PollDeko().resetSession);
 	SwitchLSFG_SetDekoStatus(true, true);

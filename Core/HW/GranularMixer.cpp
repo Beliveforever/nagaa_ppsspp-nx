@@ -80,8 +80,10 @@ void GranularMixer::Mix(s16 *samples, u32 num_samples, int outSampleRate, float 
 	if (!samples)
 		return;
 	memset(samples, 0, num_samples * 2 * sizeof(s16));
-	// The estimate is 0 until a second has gone by.
-	frameTimeEstimate_ = 1.0f / std::max(fpsEstimate, 1.0f);
+	// The estimate is 0 until a second has gone by. Assume 30 fps until then: taking it as 1 fps made
+	// room for a second-long burst, so the cap was the largest queue there is, and filling a gap at the
+	// first underrun after boot rewound the playhead by half of it.
+	frameTimeEstimate_ = 1.0f / (fpsEstimate > 0.0f ? std::max(fpsEstimate, 1.0f) : 30.0f);
 	outSampleRate_ = outSampleRate;
 
 	smoothedReadSize_ = smoothedReadSize_ == 0 ? num_samples : (smoothedReadSize_ * 0.95f + num_samples * 0.05f);
@@ -99,15 +101,14 @@ void GranularMixer::Mix(s16 *samples, u32 num_samples, int outSampleRate, float 
 		inSampleRate *= emulation_speed;
 
 	const double base = static_cast<double>(1 << GRANULE_FRAC_BITS);
-	const u32 index_jump = std::lround(base * inSampleRate / out_sample_rate);
 
 	// These fade in / out multiplier are tuned to match a constant
 	// fade speed regardless of the input or the output sample rate.
 	const float fade_in_mul = -std::expm1(-1.0 / (out_sample_rate * FADE_IN_RC));
 	const float fade_out_mul = -std::expm1(-1.0 / (out_sample_rate * FADE_OUT_RC));
 
-	// Calculate the length of the granule queue. Dequeue() cuts the queue back to half when it
-	// goes over, so this is a cap rather than a fill level.
+	// Calculate the length of the granule queue. The playback rate steers the queue to half of it, and
+	// Dequeue() cuts the queue back to that half once it is CATCH_UP_GRANULES over.
 	// We aim for the same latency as StereoResampler, but must also have room for slow (like 20fps)
 	// games, which generate all their audio in a burst each frame (since we can't force real
 	// clock sync), and keep half the queue above what one output callback reads, or each callback
@@ -115,6 +116,9 @@ void GranularMixer::Mix(s16 *samples, u32 num_samples, int outSampleRate, float 
 	// audio arrives every millisecond or two instead, so there's no frame burst to make room for,
 	// only for how far emulation has recently fallen behind (the target includes that too), up to
 	// a frame, which is what bursting makes room for. Nothing drains an overfull queue but an overrun.
+	// Without lag sync, half the cap (what an overrun leaves) also has to last until the next frame's
+	// burst comes in and one more read is served, or the cut is followed by an underrun. That happened
+	// whenever the cap dropped (the FPS estimate coming in, or going up), and over and over with long reads.
 	// One more granule on top, for the two half-overlapping granules being played.
 	const int targetSamples = StereoResampler::TargetBufferSize();
 	const bool pacing = __DisplayGetLagSyncMode() == LagSyncMode::PACING;
@@ -122,7 +126,13 @@ void GranularMixer::Mix(s16 *samples, u32 num_samples, int outSampleRate, float 
 	const int frameSamples = pacing ? 0 : burstSamples;
 	const int behindSamples = pacing ? std::min((int)(__DisplayGetLagSyncBehindPeak() * inSampleRate), burstSamples) : 0;
 	const int readSamples = (int)(smoothedReadSize_ * inSampleRate / out_sample_rate);
-	const u32 buffer_size_samples = std::max({ targetSamples, frameSamples + targetSamples / 2, readSamples * 2 + behindSamples }) + GRANULE_SIZE;
+	const int afterCutSamples = pacing ? 0 : 2 * (frameSamples + readSamples) + GRANULE_SIZE;
+	u32 buffer_size_samples = std::max({ targetSamples, frameSamples + targetSamples / 2, readSamples * 2 + behindSamples, afterCutSamples }) + GRANULE_SIZE;
+#if PPSSPP_PLATFORM(SWITCH)
+	// Half the cap is the level held. It swings by half a frame's burst and half a read, and what is left under
+	// that is what a late frame lives on.
+	buffer_size_samples = std::max<u32>(buffer_size_samples, 2 * SwitchAudioCushionSamples() + burstSamples + readSamples + GRANULE_SIZE);
+#endif
 	queuedSamplesTarget_ = buffer_size_samples;
 
 	// Limit the possible queue sizes to any number between 4 and 64.
@@ -149,6 +159,26 @@ void GranularMixer::Mix(s16 *samples, u32 num_samples, int outSampleRate, float 
 	if (actualQueueSize > queuedGranulesMax_) {
 		queuedGranulesMax_ = actualQueueSize;
 	}
+
+	// Emulation never runs at exactly the output's rate (a 60 Hz display paces a 59.94 Hz console, and the two
+	// clocks differ), and after a stall the frame limiter makes up the time lost. Played at a fixed rate, the
+	// difference piles up until the queue is cut, a skip every minute or two. So play up to half a percent
+	// faster above the level to hold and slower below it, which is too little to hear. A queue far over the
+	// level (a stall made up, or a game that ran several vblanks without drawing) comes back faster, by up to
+	// 2% at three times the level: at half a percent it added to the latency for half a minute.
+	constexpr float RATE_LEVEL_SECONDS = 1.0f;
+	constexpr float RATE_GAIN = 0.02f;
+	constexpr float RATE_MAX_SHIFT = 0.005f;
+	constexpr float RATE_MAX_SHIFT_FAR = 0.02f;
+	const float heldGranules = buffer_size_granules * 0.5f;
+	if (levelForRate_ < 0.0f) {
+		levelForRate_ = heldGranules;
+	}
+	levelForRate_ += (1.0f - std::exp(-(float)num_samples / ((float)out_sample_rate * RATE_LEVEL_SECONDS))) * ((float)actualQueueSize - levelForRate_);
+	const float over = (levelForRate_ - heldGranules) / heldGranules;
+	const float maxShift = std::min(RATE_MAX_SHIFT + std::max(over - 0.5f, 0.0f) * 0.01f, RATE_MAX_SHIFT_FAR);
+	rate_ = 1.0f + std::clamp(RATE_GAIN * over, -RATE_MAX_SHIFT, maxShift);
+	const u32 index_jump = std::lround(base * inSampleRate * rate_ / out_sample_rate);
 
 	// TODO: The performance of this could be greatly enhanced with SIMD but it won't be easy
 	// due to wrapping of various buffers.
@@ -260,8 +290,9 @@ void GranularMixer::Dequeue(Granule *granule) {
 	const u32 head = m_queue_head.load(std::memory_order_acquire);
 	u32 tail = m_queue_tail.load(std::memory_order_acquire);
 
-	// Checks to see if the queue has gotten too long.
-	if ((head - tail) > granule_queue_size) {
+	// Checks to see if the queue has gotten too long. The playback rate keeps it near half its size, so this is
+	// fast-forward, or more catching up than the frame limiter does.
+	if ((head - tail) > std::min<u32>(granule_queue_size + CATCH_UP_GRANULES, MAX_GRANULE_QUEUE_SIZE - 2)) {
 		// Jump the playhead to half the queue size behind the head.
 		const u32 gap = (granule_queue_size >> 1) + 1;
 		tail = (head - gap);
@@ -314,6 +345,8 @@ void GranularMixer::GetStats(GranularStats *stats) {
 	stats->smoothedReadSize = smoothedReadSize_;
 	stats->frameTimeEstimate = frameTimeEstimate_;
 	stats->queuedSamplesTarget = queuedSamplesTarget_;
+	stats->heldGranules = stats->targetQueueSize * 0.5f;
+	stats->rate = rate_;
 	queuedGranulesMin_ = 10000;
 	queuedGranulesMax_ = 0;
 }
@@ -328,6 +361,7 @@ void GranularMixer::GetAudioDebugStats(char *buf, size_t bufSize) {
 		"Queued: %0.1f granules (%0.1fms)\n"
 		"Queued min/max: %d / %d\n"
 		"Cap: %d granules (%0.1fms, %d samples)\n"
+		"Rate: %+0.2f%%\n"
 		"Underruns: %d\n"
 		"Overruns: %d\n"
 		"Output sample rate: %d\n"
@@ -337,6 +371,7 @@ void GranularMixer::GetAudioDebugStats(char *buf, size_t bufSize) {
 		stats.smoothedQueuedGranules, stats.smoothedQueuedGranules * msPerGranule,
 		stats.queuedGranulesMin, stats.queuedGranulesMax,
 		stats.targetQueueSize, stats.targetQueueSize * msPerGranule, stats.queuedSamplesTarget,
+		(stats.rate - 1.0f) * 100.0f,
 		stats.underruns,
 		stats.overruns,
 		outSampleRate_,

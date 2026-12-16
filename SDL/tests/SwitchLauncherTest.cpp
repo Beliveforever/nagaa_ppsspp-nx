@@ -13,13 +13,18 @@
 using namespace SwitchLauncher;
 
 int main() {
-	const auto gameMenu = LayoutMenuRows(10, 148, 608, 56, true);
-	assert(gameMenu.visible == 10 && gameMenu.height >= 32);
-	assert(gameMenu.top + gameMenu.visible * gameMenu.height + 56 <= 608);
-	for (int count : {1, 2, 9, 10, 12, 40}) {
-		const auto menu = LayoutMenuRows(count, 148, 608, 56, count <= 12);
-		assert(menu.visible > 0 && menu.visible <= count);
-		assert(menu.top >= 148 && menu.top + menu.height * menu.visible + 56 <= 608);
+	{
+		// The game menu: a card, four tiles beside it and a row of buttons below.
+		struct Rect {
+			float x, y, w, h;
+		};
+		const std::vector<Rect> rects{{60, 100, 580, 452},	{658, 100, 272, 217}, {948, 100, 272, 217}, {658, 335, 272, 217},
+									  {948, 335, 272, 217}, {60, 572, 120, 60},	  {192, 572, 240, 60},	{1100, 572, 120, 60}};
+		assert(NearestRect(rects, 0, 1) == 1 && NearestRect(rects, 1, 1) == 2 && NearestRect(rects, 2, 1) == 2);
+		assert(NearestRect(rects, 1, 2) == 3 && NearestRect(rects, 4, -2) == 2 && NearestRect(rects, 4, -1) == 3);
+		assert(NearestRect(rects, 3, -1) == 0 && NearestRect(rects, 0, -2) == 0 && NearestRect(rects, 0, -1) == 0);
+		assert(NearestRect(rects, 0, 2) == 5 && NearestRect(rects, 5, 1) == 6 && NearestRect(rects, 6, -2) == 0);
+		assert(NearestRect(rects, 4, 2) == 7 && NearestRect(rects, 7, -2) == 4 && NearestRect(rects, 7, 2) == 7);
 	}
 	for (const auto dimensions : {std::pair{144, 80}, {480, 720}, {1280, 720}}) {
 		int uploaded = 0, frames = 0;
@@ -76,6 +81,50 @@ int main() {
 			}
 		}
 	}
+	{
+		// The default grid: four wide icons side by side, three rows.
+		const LibraryGrid grid = LayoutLibraryGrid(std::vector<bool>(26, true), 4, 3, 28);
+		assert(grid.cells.size() == 26 && grid.rowCount == 7);
+		assert(grid.cells[3].row == 0 && grid.cells[4].row == 1 && grid.cells[11].row == 2 && grid.cells[12].row == 3);
+		assert(grid.cells[0].y == grid.cells[12].y && grid.cells[0].x == grid.cells[4].x);
+	}
+	assert(LayoutLibraryGrid({}, 4, 3, 28).cells.empty());
+	for (int columns = 2; columns <= 6; ++columns) {
+		for (int rows = 1; rows <= 4; ++rows) {
+			for (float title : {0.f, 28.f}) {
+				for (int pattern = 0; pattern < 4; ++pattern) {
+					std::vector<bool> wide;
+					for (int i = 0; i < 60; ++i) {
+						wide.push_back(pattern == 0 || (pattern == 2 && i % 3) || (pattern == 3 && i % 7 == 0));
+					}
+					const LibraryGrid grid = LayoutLibraryGrid(wide, columns, rows, title);
+					assert(grid.cells.size() == wide.size() && grid.cells.back().row == grid.rowCount - 1);
+					for (size_t i = 0; i < grid.cells.size(); ++i) {
+						const LibraryCell &cell = grid.cells[i];
+						assert(cell.width > 0 && cell.height > 0);
+						assert(cell.x >= 59.5f && cell.x + cell.width <= 1220.5f);
+						assert(cell.y >= 104 && cell.y + cell.height + title <= 644);
+						if (!i) {
+							continue;
+						}
+						const LibraryCell &previous = grid.cells[i - 1];
+						if (wide[i] != wide[i - 1]) {
+							// Box art and wide icons are never on the same page.
+							assert(cell.row % rows == 0 && cell.row > previous.row);
+							continue;
+						}
+						assert(cell.width == previous.width && cell.height == previous.height);
+						if (previous.row == cell.row) {
+							assert(cell.x - previous.x - previous.width >= 24);
+						} else {
+							assert(cell.row == previous.row + 1);
+							assert(cell.row % rows == 0 || cell.y >= previous.y + previous.height + title);
+						}
+					}
+				}
+			}
+		}
+	}
 	bool trigger = false;
 	assert(!TriggerPressed(12000, trigger));
 	assert(TriggerPressed(32767, trigger));
@@ -87,20 +136,21 @@ int main() {
 	assert(stick.Next(1001, true) == 1);
 	stick.Reset();
 	stick.Axis(false, 32767);
+	const int delay = (int)NAV_REPEAT_DELAY_MS, repeat = delay + (int)NAV_REPEAT_INTERVAL_MS;
 	assert(stick.Next(0, false) == 2);
-	assert(stick.Next(399, false) == 0);
-	assert(stick.Next(400, false) == 2);
-	for (int now = 401; now < 570; ++now) {
+	assert(stick.Next(delay - 1, false) == 0);
+	assert(stick.Next(delay, false) == 2);
+	for (int now = delay + 1; now < repeat; ++now) {
 		stick.Axis(false, now & 1 ? 30000 : 26000);
 		assert(stick.Next(now, false) == 0);
 	}
-	assert(stick.Next(570, false) == 2);
+	assert(stick.Next(repeat, false) == 2);
 	stick.Axis(false, 15000);
-	assert(stick.Next(571, false) == 0);
+	assert(stick.Next(repeat + 1, false) == 0);
 	stick.Axis(false, 0);
-	assert(stick.Next(572, false) == 0);
+	assert(stick.Next(repeat + 2, false) == 0);
 	stick.Axis(false, -32768);
-	assert(stick.Next(573, false) == -2);
+	assert(stick.Next(repeat + 3, false) == -2);
 	assert(SwitchUI::StatusColor(true) == 0xff78dc78);
 	assert(SwitchUI::StatusColor(false) == 0xff737deb);
 	assert(!TriggerPressed(31000, trigger));
@@ -112,6 +162,8 @@ int main() {
 	assert(WithoutMnemonics("Save && load") == "Save & load");
 	assert(WithoutMnemonics("Library & storage") == "Library & storage");
 	assert(WithoutMnemonics("Ré&initialiser") == "Réinitialiser");
+	assert(WithoutMnemonics("リセット (&E)") == "リセット");
+	assert(WithoutMnemonics("保存(&S)...") == "保存...");
 
 	assert(SliderValue(334.1f, 0, 1000, 1) == 334);
 	assert(SliderValue(-10, 0, 1000, 1) == 0);
@@ -119,18 +171,34 @@ int main() {
 	assert(SliderValue(65535, 0, 65535, 100) == 65535);
 	assert(std::abs(SliderValue(.369f, .02f, .98f, .01f) - .37f) < .0001f);
 
-	for (auto section : {"General", "CPU", "Graphics", "Textures", "Performance", "Speed", "Sound", "SystemParam", "Control", "Network"}) {
-		const auto &keys = LauncherSettingKeys(section);
+	// Every setting is on one page, and every page can be reached from the settings menu.
+	std::vector<std::string_view> sections{"CPU", "Graphics", "Sound", "SystemParam", "Network"};
+	const std::set<std::string_view> otherPages{"DisplayLayout", "Shaders", "Firmware", "RemoteDiscs"};
+	std::set<std::string_view> seen;
+	for (size_t i = 0; i < sections.size(); ++i) {
+		const auto &keys = LauncherSettingKeys(sections[i]);
 		assert(!keys.empty());
-		assert(std::set<std::string_view>(keys.begin(), keys.end()).size() == keys.size());
 		for (auto key : keys) {
-			assert(key != "FileLogging" && key != "CheckForNewVersion" && key != "DiscordRichPresence" && key != "UISound");
+			assert(seen.insert(key).second);
+			if (key[0] == '>') {
+				if (!otherPages.count(key.substr(1))) {
+					sections.push_back(key.substr(1));
+				}
+				continue;
+			}
+			assert(key != "FileLogging" && key != "CheckForNewVersion" && key != "DiscordRichPresence");
 			assert(key != "VulkanDevice" && key != "CameraDevice" && key != "ExternalDisplay" && key != "GpuLogProfiler");
 			assert(key != "AndroidAudioBackend" && key != "AudioDevice" && key != "MicDevice" && key != "HapticFeedback");
-			assert(key != "EnableUPnP");
+			// Free space is always read quickly here, so it's always accurate.
+			assert(key != "EnableUPnP" && key != "ReportAccurateFreeStorageSpace");
 		}
 	}
-	assert(LauncherSettingKeys("Graphics")[1] == "InternalResolution");
+	assert(LauncherSettingKeys("Graphics")[1] == "InternalResolution" && LauncherSettingKeys("Graphics")[2] == "VerticalSync");
+	assert(LauncherSettingKeys("Sound")[0] == "SwitchAudioBackend");
+	for (auto key : {"ForceLagSync2", "CacheFullIsoInRam", "LimitFrameRateTo30", "UISound", "UIVolume", "UISoundTheme", "GamePreviewVolume",
+					 "HomeScreenStyle", "GameBootAnimation", "LLEUtilityDialogs"}) {
+		assert(seen.count(key));
+	}
 	assert(LauncherSettingKeys("Debugger").empty());
 	puts("Switch launcher: library identity, paging, labels, slider bounds and supported settings passed");
 	return 0;

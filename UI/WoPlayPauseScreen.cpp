@@ -361,9 +361,7 @@ void WoPlayPauseScreen::ApplyChanges() {
 		System_PostUIMessage(UIMessage::GPU_RENDER_RESIZED);
 	System_PostUIMessage(UIMessage::GPU_CONFIG_CHANGED);
 	if (SwitchLSFG_IsAvailable() && g_Config.bSwitchFrameGeneration != SwitchLSFG_IsEnabled()) {
-		float fps = 0.0f;
-		__DisplayGetFPS(nullptr, &fps, nullptr);
-		SwitchLSFG_RequestEnabled(g_Config.bSwitchFrameGeneration, fps);
+		SwitchLSFG_RequestEnabled(g_Config.bSwitchFrameGeneration);
 	}
 }
 
@@ -886,10 +884,8 @@ void WoPlayPauseScreen::OpenSettings(std::string title, I18NCat cat, const std::
 			});
 		}
 		layer.page->Bool("LSFG 2x", [] { return SwitchLSFG_IsEnabled(); }, [this](bool enabled) {
-			float fps = 0.0f;
-			__DisplayGetFPS(nullptr, &fps, nullptr);
-			if (!SwitchLSFG_RequestEnabled(enabled, fps))
-				status_ = Local("当前帧率不支持补帧", "Frame generation is unavailable at the current frame rate");
+			if (!SwitchLSFG_RequestEnabled(enabled))
+				status_ = Local("本次启动未初始化补帧", "Frame generation was not initialized at startup");
 		}).EnabledFunc([] { return SwitchLSFG_IsAvailable(); });
 	}
 	if (cat == I18NCat::NETWORKING && settings_.empty()) {

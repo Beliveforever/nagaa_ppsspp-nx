@@ -101,10 +101,14 @@ private:
 	void ProcessGameBoot(const Path &filename);
 	bool bootAllowStorage(const Path &filename);
 	void bootComplete();
+	// Fades in the game's PIC1 and the spinner while it loads.
+	void showLoadingView();
 	bool hasVisibleUI();
 	void renderUI();
 
-	void AutoLoadSaveState();
+	// Returns true if a savestate load was started.
+	bool AutoLoadSaveState();
+	void SetAutomationReady();
 	bool checkPowerDown();
 	void leaveGame();
 
@@ -116,6 +120,8 @@ private:
 	UI::Event OnDevMenu;
 	bool bootPending_ = true;
 	bool bootIsReset_ = false;
+	// The boot waited for iCloud to download the game (iOS).
+	bool waitedForCloudDownload_ = false;
 	Path gamePath_;
 	Path mountIso_;
 	std::optional<bool> umdAutoboot_;
@@ -164,8 +170,14 @@ private:
 	// Set when the chat opens. Stick movements don't reach the control mapper while it's open (key
 	// releases do), so what's held is let go up front.
 	bool releaseMapperInput_ = false;
+	// OpenChat() was called while the chat menu didn't exist yet.
+	bool openChatAfterCreate_ = false;
+	bool openChatFocus_ = false;
+	// Character input is dropped until then, see VIRTKEY_OPENCHAT.
+	double ignoreCharsUntil_ = 0.0;
 
 	UI::Button *cardboardDisableButton_ = nullptr;
+	UI::View *playHereView_ = nullptr;  // "Play on this screen", while the game is on another output.
 
 	std::string extraAssertInfoStr_;
 
@@ -189,7 +201,22 @@ private:
 	std::unique_ptr<ImposeHomeScreen> imposeHome_;
 	// The PSP's game start intro, while a game boots (see GameBootAnimation).
 	std::unique_ptr<GameBootAnimation> gameBoot_;
+	// The loading screen, with the game's PIC1, waits for the intro instead of covering it.
+	bool loadingAfterIntro_ = false;
 };
+
+// For taking screenshots of a game from the command line. NativeInit() fills in the options.
+struct EmuScreenAutomation {
+	bool loadNewestState = false;
+	bool noRecent = false;
+	// Seconds after the game is ready to open the pause screen. Negative: don't.
+	double pauseScreenAfter = -1.0;
+	// When the game became ready (its savestate loaded or failed to, or there was none).
+	double readyTime = 0.0;
+	// When a screenshot can be counted from: readyTime, or when the pause screen opened. 0 until then.
+	double screenshotClockStart = 0.0;
+};
+extern EmuScreenAutomation g_emuScreenAutomation;
 
 bool MustRunBehind();
 bool ShouldRunBehind();

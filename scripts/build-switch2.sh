@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Builds PPSSPP for the Nintendo Switch 2 (kaiHEN homebrew): dist/PPSSPP-NX2.nro.
 #
-#   SWITCH2_MESA_SDK=<mesa-26.2.7-switch2-horizon-sdk.zip> bash scripts/build-switch2.sh [clean]
+#   SWITCH2_MESA_SDK=<mesa-26.3.1-switch2-horizon-sdk.zip> bash scripts/build-switch2.sh [clean]
 #
-# Needs ounce-devkit in $DEVKITPRO (https://github.com/ouncebrew/ounce-devkit) and Mesa 26.2.7's Switch 2 SDK
+# Needs ounce-devkit in $DEVKITPRO (https://github.com/ouncebrew/ounce-devkit) and Mesa 26.3.1's Switch 2 SDK
 # (SWITCH2_MESA_SDK, or SWITCH2_MESA_PREFIX for an extracted prefix; default: the mesa-nx checkout next to this one).
 # SDL3 (with SDL/switch2.patch) and FFmpeg are rebuilt for the Cortex-A78C in build-switch2-deps.
 
@@ -28,9 +28,9 @@ SDL_RECIPE_VERSION="switch2-1"
 FFMPEG_REPOSITORY="https://github.com/hrydgard/ppsspp-ffmpeg.git"
 FFMPEG_REVISION="1e3b4965632f60b1d85360261d1b9dd45444bc71"
 FFMPEG_RECIPE_VERSION="switch2-1"
-MESA_VERSION="26.2.7"
-# mesa-nx's build-switch2.sh (dist/mesa-26.2.7-switch2-horizon-sdk.zip), with uam2rt.
-MESA_SDK_SHA256="e5cf87483ff242b1082e27af5a49fadc71279c55a5f0663986b8b4d76d404971"
+MESA_VERSION="26.3.1"
+# mesa-nx's build-switch2.sh (dist/mesa-26.3.1-switch2-horizon-sdk.zip), with uam2rt.
+MESA_SDK_SHA256="8ddb44134226073f3cfd57ca00893229474605bbee2959fd64dd86b7050cc961"
 
 remove_build_dirs() {
 	local target resolved
@@ -86,7 +86,7 @@ grep -Fq "Switch 2" "$MESA_PREFIX/lib/cmake/Vulkan/VulkanConfig.cmake" || { echo
 [[ -f "$MESA_PREFIX/lib/cmake/uam2rt/uam2rtConfig.cmake" ]] || { echo "No uam2rt in $MESA_PREFIX" >&2; exit 1; }
 
 JOBS="${JOBS:-16}"
-SWITCH_RELEASE_VERSION="${PPSSPP_SWITCH_RELEASE_VERSION:-1.1.2}"
+SWITCH_RELEASE_VERSION="${PPSSPP_SWITCH_RELEASE_VERSION:-1.2.1}"
 
 case "$JOBS" in
 	''|*[!0-9]*) echo "JOBS must be a positive integer" >&2; exit 2 ;;

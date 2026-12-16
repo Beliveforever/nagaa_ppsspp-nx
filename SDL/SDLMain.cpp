@@ -25,8 +25,10 @@ SDLJoystick *joystick = NULL;
 #if PPSSPP_PLATFORM(SWITCH)
 #include <cstdio>
 #endif
+#include <mutex>
 
 #if !PPSSPP_PLATFORM(SWITCH)
+// It runs an external program (zenity, kdialog...), and the Switch has none.
 #include "ext/portable-file-dialogs/portable-file-dialogs.h"
 #endif
 
@@ -78,6 +80,7 @@ SDLJoystick *joystick = NULL;
 #include "Core/ConfigValues.h"
 #include "Core/HLE/sceUsbMic.h"
 #include "UI/AudioCommon.h"
+#include "UI/GameInfoCache.h"
 #include "SDLGLGraphicsContext.h"
 #include "SDLUtil.h"
 
@@ -97,17 +100,20 @@ SDLJoystick *joystick = NULL;
 #if PPSSPP_PLATFORM(SWITCH)
 #include <switch.h>
 #include "SDL/SwitchAudio.h"
+#include "SDL/SwitchThreads.h"
+#ifdef WOPLAY_SWITCH_MODULE
+#include "native_game.h"
+#endif
 #include "Common/GPU/Vulkan/SwitchLSFG.h"
 #include "Common/GPU/Deko3D/DekoContext.h"
 #include "UI/SwitchForwarderInstaller.h"
 #include "UI/SwitchLibrary.h"
 #include "UI/SwitchUpdate.h"
 #include "Common/SwitchSaltyNX.h"
-#if defined(__SWITCH2__)
-#include "Common/nx2_platform.h"
-#endif
-#if defined(__SWITCH2__) || defined(WOPLAY_SWITCH_MODULE)
 #include "Core/Util/RecentFiles.h"
+#if defined(__SWITCH2__)
+#include "Common/nx2_gameshare.h"
+#include "Common/nx2_platform.h"
 #endif
 
 #define LIBNX_SWKBD_LIMIT 500 // enforced by HOS
@@ -201,7 +207,36 @@ static bool g_RestartRequested = false;
 #if PPSSPP_PLATFORM(SWITCH)
 static std::string g_restartParams;
 static std::string g_switchExecutablePath;
-static constexpr const char *SWITCH_RESTART_HANDOFF = "/switch/ppsspp-nx/.restart";
+// The game PPSSPP was started with, as a forwarder does.
+static std::string g_switchBootParams;
+
+// Frame generation as the game about to boot has it, which its own config can decide.
+static bool SwitchBootGameFrameGeneration() {
+#ifdef WOPLAY_SWITCH_MODULE
+	// NativeInit already applied the WoPlay game override. Only consult the
+	// standalone per-game INI when the player explicitly inherits its value.
+	const char *setting = wo_option("Graphics/SwitchFrameGeneration", nullptr);
+	if (setting && *setting && std::string_view(setting) != "@native")
+		return g_Config.bSwitchFrameGeneration;
+#endif
+	extern Path boot_filename;
+	bool enabled = g_Config.bSwitchFrameGeneration;
+	if (boot_filename.empty()) {
+		return enabled;
+	}
+	if (!g_gameInfoCache) {
+		g_gameInfoCache = new GameInfoCache();
+	}
+	std::shared_ptr<GameInfo> info = g_gameInfoCache->GetInfo(nullptr, boot_filename, GameInfoFlags::PARAM_SFO);
+	info->WaitUntilReady(GameInfoFlags::PARAM_SFO);
+	std::string id;
+	{
+		std::lock_guard<std::mutex> guard(info->lock);
+		id = info->id;
+	}
+	g_Config.ReadGameConfigBool(id, "Graphics", "SwitchFrameGeneration", &enabled);
+	return enabled;
+}
 
 static bool SwitchIsAppletMode() {
 	uint64_t isApplication = 1;
@@ -210,31 +245,6 @@ static bool SwitchIsAppletMode() {
 	}
 	AppletType type = appletGetAppletType();
 	return type != AppletType_Application && type != AppletType_SystemApplication;
-}
-
-static bool SwitchWriteRestartHandoff(std::string_view params) {
-	FILE *file = fopen(SWITCH_RESTART_HANDOFF, "wb");
-	if (!file) {
-		return false;
-	}
-	bool success = fwrite(params.data(), 1, params.size(), file) == params.size();
-	success = fclose(file) == 0 && success;
-	if (!success) {
-		remove(SWITCH_RESTART_HANDOFF);
-	}
-	return success;
-}
-
-static std::string SwitchTakeRestartHandoff() {
-	FILE *file = fopen(SWITCH_RESTART_HANDOFF, "rb");
-	if (!file) {
-		return {};
-	}
-	char buffer[512]{};
-	size_t size = fread(buffer, 1, sizeof(buffer) - 1, file);
-	fclose(file);
-	remove(SWITCH_RESTART_HANDOFF);
-	return std::string(buffer, size);
 }
 
 static std::string SwitchNormalizeNroPath(std::string path) {
@@ -260,8 +270,117 @@ static void CheckSwitchOperationMode() {
 	AppletOperationMode operationMode = appletGetOperationMode();
 	if (operationMode != g_switchOperationMode) {
 		g_switchOperationMode = operationMode;
-		g_restartParams.clear();
+		g_restartParams = g_switchBootParams;
 		g_RestartRequested = true;
+	}
+}
+
+struct SwitchMotionState {
+	bool active = false;
+	HidNpadIdType npadId = HidNpadIdType_Handheld;
+	HidNpadStyleTag style = (HidNpadStyleTag)0;
+	HidSixAxisSensorHandle handles[2]{};
+	int handleCount = 0;
+	u64 lastSamplingNumber = 0;
+	double timestamp = 0.0;
+};
+static SwitchMotionState g_switchMotion;
+
+static void StopSwitchMotion() {
+	if (!g_switchMotion.active) {
+		return;
+	}
+	for (int i = 0; i < g_switchMotion.handleCount; ++i) {
+		hidStopSixAxisSensor(g_switchMotion.handles[i]);
+	}
+	g_switchMotion = {};
+}
+
+static void PollSwitchMotion() {
+	if (!g_Config.bTiltInputEnabled || g_Config.iTiltInputType == 0) {
+		StopSwitchMotion();
+		return;
+	}
+
+	// Pick the active controller's six-axis sensor (handheld first, then Player 1).
+	HidNpadIdType wantedId = HidNpadIdType_Handheld;
+	HidNpadStyleTag wantedStyle = (HidNpadStyleTag)0;
+	int wantedCount = 1;
+	if (hidGetNpadStyleSet(HidNpadIdType_Handheld) & HidNpadStyleTag_NpadHandheld) {
+		wantedId = HidNpadIdType_Handheld;
+		wantedStyle = HidNpadStyleTag_NpadHandheld;
+	} else {
+		const u32 p1 = hidGetNpadStyleSet(HidNpadIdType_No1);
+		wantedId = HidNpadIdType_No1;
+		if (p1 & HidNpadStyleTag_NpadFullKey) {
+			wantedStyle = HidNpadStyleTag_NpadFullKey;
+		} else if (p1 & HidNpadStyleTag_NpadJoyDual) {
+			wantedStyle = HidNpadStyleTag_NpadJoyDual;
+			wantedCount = 2;
+		} else if (p1 & HidNpadStyleTag_NpadJoyRight) {
+			wantedStyle = HidNpadStyleTag_NpadJoyRight;
+		} else if (p1 & HidNpadStyleTag_NpadJoyLeft) {
+			wantedStyle = HidNpadStyleTag_NpadJoyLeft;
+		}
+	}
+
+	if (wantedStyle == (HidNpadStyleTag)0) {
+		StopSwitchMotion();
+		return;
+	}
+
+	if (!g_switchMotion.active || g_switchMotion.npadId != wantedId || g_switchMotion.style != wantedStyle) {
+		StopSwitchMotion();
+		if (R_FAILED(hidGetSixAxisSensorHandles(g_switchMotion.handles, wantedCount, wantedId, wantedStyle))) {
+			return;
+		}
+		for (int i = 0; i < wantedCount; ++i) {
+			hidStartSixAxisSensor(g_switchMotion.handles[i]);
+		}
+		g_switchMotion.active = true;
+		g_switchMotion.npadId = wantedId;
+		g_switchMotion.style = wantedStyle;
+		g_switchMotion.handleCount = wantedCount;
+		g_switchMotion.lastSamplingNumber = 0;
+		g_switchMotion.timestamp = 0.0;
+	}
+
+	// For Joy-Con Dual, prefer the right Joy-Con (handle 1) when connected, falling back to left (handle 0).
+	HidSixAxisSensorState states[16]{};
+	size_t count = 0;
+	if (g_switchMotion.handleCount == 2) {
+		count = hidGetSixAxisSensorStates(g_switchMotion.handles[1], states, ARRAY_SIZE(states));
+		if (count == 0 || !(states[0].attributes & HidSixAxisSensorAttribute_IsConnected)) {
+			count = hidGetSixAxisSensorStates(g_switchMotion.handles[0], states, ARRAY_SIZE(states));
+		}
+	} else {
+		count = hidGetSixAxisSensorStates(g_switchMotion.handles[0], states, ARRAY_SIZE(states));
+	}
+	if (count == 0) {
+		return;
+	}
+
+	// Horizon returns states newest-first; feed oldest-first for monotonic gyro integration.
+	constexpr float kGravity = 9.80665f;
+	constexpr float kTwoPi = 6.28318530717958647692f;
+	for (size_t idx = count; idx-- > 0; ) {
+		const HidSixAxisSensorState &s = states[idx];
+		if (!(s.attributes & HidSixAxisSensorAttribute_IsConnected)) {
+			continue;
+		}
+		if (g_switchMotion.lastSamplingNumber != 0 && s.sampling_number <= g_switchMotion.lastSamplingNumber) {
+			continue;
+		}
+		g_switchMotion.lastSamplingNumber = s.sampling_number;
+
+		// Switch landscape (+X right, +Y up, +Z out, gravity negative) -> Android portrait frame expected by NativeAccelerometer/Gyroscope.
+		NativeAccelerometer(-s.acceleration.y * kGravity, s.acceleration.x * kGravity, -s.acceleration.z * kGravity);
+		double dt = (double)s.delta_time * 1e-9;
+		if (dt <= 0.0 || dt > 0.1) {
+			dt = 0.005;
+		}
+		g_switchMotion.timestamp += dt;
+		NativeGyroscope(s.angular_velocity.y * kTwoPi, -s.angular_velocity.x * kTwoPi, s.angular_velocity.z * kTwoPi, g_switchMotion.timestamp);
 	}
 }
 #endif
@@ -303,6 +422,18 @@ struct WindowState {
 	bool update;
 };
 static WindowState g_windowState;
+
+// SDL only lets the main thread read the clipboard, and the UI asks for it from the emu thread in
+// Vulkan mode. So the main thread keeps a copy, refreshed whenever the clipboard changes.
+static std::mutex g_clipboardMutex;
+static std::string g_clipboardText;
+
+static void UpdateClipboardCopy() {
+	char *text = SDL_GetClipboardText();
+	std::lock_guard<std::mutex> guard(g_clipboardMutex);
+	g_clipboardText = text ? text : "";
+	SDL_free(text);
+}
 
 #if !PPSSPP_PLATFORM(MAC)
 // -1 until polled, or without a battery.
@@ -709,6 +840,10 @@ static void sdl_mixaudio_callback(void *userdata, SDL_AudioStream *stream, int a
 	thread_local std::vector<int16_t> mixBuf;
 	mixBuf.resize(frames * 2);
 	NativeMix(mixBuf.data(), frames, g_sampleRate, userdata);
+#if defined(__SWITCH2__)
+	// GameShare's guest with a screen of its own hears the game too
+	nx2GameShareWriteGuestAudioRate(mixBuf.data(), frames, g_sampleRate);
+#endif
 	SDL_PutAudioStreamData(stream, mixBuf.data(), (int)(mixBuf.size() * sizeof(int16_t)));
 }
 
@@ -799,9 +934,14 @@ static void PollSDLMicrophone() {
 // Must be called after NativeInit().
 static void InitSDLAudioDevice(const std::string &name = "") {
 #if PPSSPP_PLATFORM(SWITCH)
-	// audout keeps less audio queued than devkitPro's SDL driver, the fallback.
 	g_retFmt = { SDL_AUDIO_S16, 2, SwitchAudio::kSampleRate };
 	g_audioFramesPerBuffer = SwitchAudio::kPeriodFrames;
+	// The audio renderer (the default), with no fallback: SDL's driver uses it too
+	if (g_Config.iSwitchAudioBackend == 0) {
+		SwitchAudioRenderer::Start();
+		return;
+	}
+	// audout keeps less audio queued than devkitPro's SDL driver, the fallback.
 	if (SwitchAudio::Start()) {
 		return;
 	}
@@ -812,8 +952,12 @@ static void InitSDLAudioDevice(const std::string &name = "") {
 	fmt.channels = 2;
 #if PPSSPP_PLATFORM(SWITCH)
 	SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, "2048");
-#endif
 	g_audioFramesPerBuffer = std::max(g_Config.iSDLAudioBufferSize, 128);
+#else
+	g_audioFramesPerBuffer = std::max(g_Config.iSDLAudioBufferSize, 128);
+	// SDL3 takes the buffer size as a hint, which it may round or ignore on some platforms.
+	SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, std::to_string(g_audioFramesPerBuffer).c_str());
+#endif
 
 	std::string startDevice = name;
 	if (startDevice.empty()) {
@@ -892,6 +1036,7 @@ static void InitSDLAudioDevice(const std::string &name = "") {
 
 static void StopSDLAudioDevice() {
 #if PPSSPP_PLATFORM(SWITCH)
+	SwitchAudioRenderer::Stop();
 	SwitchAudio::Stop();
 #endif
 	if (audioStream) {
@@ -1390,6 +1535,13 @@ std::string System_GetProperty(SystemProperty prop) {
 		default: return "en_US";
 		}
 #else
+#if PPSSPP_PLATFORM(MAC)
+		// An app started from Finder has no LANG for setlocale() to read, so ask the system, like iOS does.
+		std::string identifier = OSXLocaleIdentifier();
+		if (!identifier.empty()) {
+			return identifier;
+		}
+#endif
 		// Get user-preferred locale from OS
 		setlocale(LC_ALL, "");
 		std::string locale(setlocale(LC_ALL, NULL));
@@ -1415,7 +1567,10 @@ std::string System_GetProperty(SystemProperty prop) {
 #endif
 	}
 	case SYSPROP_CLIPBOARD_TEXT:
-		return SDL_HasClipboardText() ? SDL_GetClipboardText() : "";
+	{
+		std::lock_guard<std::mutex> guard(g_clipboardMutex);
+		return g_clipboardText;
+	}
 	case SYSPROP_AUDIO_DEVICE_LIST:
 		{
 			std::string result;
@@ -1608,7 +1763,11 @@ bool System_GetPropertyBool(SystemProperty prop) {
 	case SYSPROP_CAN_JIT:
 		return true;
 	case SYSPROP_SUPPORTS_OPEN_FILE_IN_EDITOR:
+#if PPSSPP_PLATFORM(SWITCH)
+		return false;
+#else
 		return true;  // FileUtil.cpp: OpenFileInEditor
+#endif
 #ifndef HTTPS_NOT_AVAILABLE
 	case SYSPROP_SUPPORTS_HTTPS:
 		// On Linux this also depends on whether libcurl could be loaded.
@@ -1624,7 +1783,13 @@ case SYSPROP_HAS_FILE_BROWSER:
 		return pfd::settings::available();
 #endif
 	case SYSPROP_HAS_ACCELEROMETER:
-#if defined(MOBILE_DEVICE)
+#if defined(MOBILE_DEVICE) || PPSSPP_PLATFORM(SWITCH)
+		return true;
+#else
+		return false;
+#endif
+	case SYSPROP_HAS_GYRO:
+#if PPSSPP_PLATFORM(SWITCH)
 		return true;
 #else
 		return false;
@@ -2259,6 +2424,9 @@ static void ProcessSDLEvent(SDL_Window *window, const SDL_Event &event, InputSta
 		}
 		break;
 
+	case SDL_EVENT_CLIPBOARD_UPDATE:
+		UpdateClipboardCopy();
+		break;
 	case SDL_EVENT_DROP_BEGIN:
 		g_dropBootedFile = false;
 		break;
@@ -2324,7 +2492,6 @@ void UpdateSDLCursor() {
 #undef main
 #endif
 #ifdef WOPLAY_SWITCH_MODULE
-#include "native_game.h"
 #include "gbastation/switch/PauseBridge.h"
 extern "C" void woplay_flush_core_logs();
 static int RunWoPlayPSP(int argc, char **argv);
@@ -2356,13 +2523,6 @@ int main(int argc, char *argv[]) {
 #endif
 	TimeInit();
 
-#if PPSSPP_PLATFORM(SWITCH)
-#ifdef WOPLAY_SWITCH_MODULE
-	const std::string restartHandoff;
-#else
-	std::string restartHandoff = SwitchTakeRestartHandoff();
-#endif
-#endif
 	CommandLineOptions cmdLineOptions;
 	CommandLineParseResult parseResult = cmdLineOptions.Parse(argc, (const char **)argv);
 	switch (parseResult) {
@@ -2376,13 +2536,15 @@ int main(int argc, char *argv[]) {
 	}
 
 #if PPSSPP_PLATFORM(SWITCH)
-	if (!restartHandoff.empty()) {
-		const char *restartArgv[] = { argc > 0 && argv[0] ? argv[0] : "PPSSPP", restartHandoff.c_str() };
-		parseResult = cmdLineOptions.Parse((int)ARRAY_SIZE(restartArgv), restartArgv);
-		if (parseResult != CommandLineParseResult::Continue) {
-			return parseResult == CommandLineParseResult::Exit ? 0 : 1;
-		}
+	if (!cmdLineOptions.bootFilenames.empty()) {
+		g_switchBootParams = "\"" + cmdLineOptions.bootFilenames[0] + "\"";
 	}
+	// The loader runs the next program on this thread, so it gets these back.
+	s32 mainThreadCore = -1;
+	uint64_t mainThreadCores = 0;
+	s32 mainThreadPriority = 0;
+	const bool mainThreadKnown = R_SUCCEEDED(svcGetThreadCoreMask(&mainThreadCore, &mainThreadCores, CUR_THREAD_HANDLE)) &&
+								 R_SUCCEEDED(svcGetThreadPriority(&mainThreadPriority, CUR_THREAD_HANDLE));
 	SetCurrentThreadToProcessAffinity();
 #if defined(__SWITCH2__)
 	g_switchOperationMode = appletGetOperationMode();
@@ -2518,6 +2680,7 @@ int main(int argc, char *argv[]) {
 
 	const char *videoDriver = SDL_GetCurrentVideoDriver();
 	fprintf(stderr, "Info: SDL video driver: %s\n", videoDriver ? videoDriver : "(none)");
+	UpdateClipboardCopy();
 
 	fprintf(stderr, "Info: We compiled against SDL version %d.%d.%d", SDL_VERSIONNUM_MAJOR(compiled), SDL_VERSIONNUM_MINOR(compiled), SDL_VERSIONNUM_MICRO(compiled));
 	if (compiled != linked) {
@@ -2661,12 +2824,14 @@ int main(int argc, char *argv[]) {
 #endif
 
 #if PPSSPP_PLATFORM(SWITCH)
-#ifndef WOPLAY_SWITCH_MODULE
-	File::CreateFullPath(Path("/switch/ppsspp-nx/lsfg"));
-#endif
-	SwitchLSFG_Configure(g_Config.iGPUBackend == (int)GPUBackend::VULKAN || g_Config.iGPUBackend == (int)GPUBackend::DEKO3D,
-						 g_Config.fSwitchFrameGenerationFlowScale, g_Config.bSwitchFrameGenerationPerformance,
-						 g_Config.iGPUBackend == (int)GPUBackend::DEKO3D);
+	SwitchLSFG_ShareDll();
+	const bool deko3d = g_Config.iGPUBackend == (int)GPUBackend::DEKO3D;
+	// Vulkan decides when it creates its device, and pays all session (NVK without constant buffers, two more
+	// swapchain images, FIFO): only for a game that has frame generation on.
+	const bool vulkanFrameGeneration = g_Config.iGPUBackend == (int)GPUBackend::VULKAN &&
+		SwitchLSFG_DllInstalled() && SwitchBootGameFrameGeneration();
+	SwitchLSFG_Configure(deko3d || vulkanFrameGeneration, g_Config.fSwitchFrameGenerationFlowScale,
+						 g_Config.bSwitchFrameGenerationPerformance, deko3d);
 #ifndef WOPLAY_SWITCH_MODULE
 	SwitchLibrary::Initialize();
 	if (!forwarderLaunchError.empty())
@@ -2981,6 +3146,8 @@ int main(int argc, char *argv[]) {
 		CreateGameWindow();
 	}
 
+	// On macOS, SDL_SetWindowIcon replaces the Dock icon, which should come from the bundle.
+#if !PPSSPP_PLATFORM(MAC)
 	char iconPath[PATH_MAX];
 #if defined(ASSETS_DIR)
 	snprintf(iconPath, PATH_MAX, "%sui_images/icon.png", ASSETS_DIR);
@@ -3007,6 +3174,7 @@ int main(int argc, char *argv[]) {
 		free(imageData);
 		imageData = NULL;
 	}
+#endif
 
 #if !PPSSPP_PLATFORM(SWITCH)
 	// OK, we have a valid graphics backend selected. Let's clear the failures.
@@ -3097,9 +3265,13 @@ int main(int argc, char *argv[]) {
 		while (true) {
 #if PPSSPP_PLATFORM(SWITCH)
 			CheckSwitchOperationMode();
+			PollSwitchMotion();
+			const int waitMs = (g_Config.bTiltInputEnabled && g_Config.iTiltInputType != 0) ? 8 : 100;
+#else
+			const int waitMs = 100;
 #endif
 			SDL_Event event;
-			if (SDL_WaitEventTimeout(&event, 100)) {
+			if (SDL_WaitEventTimeout(&event, waitMs)) {
 				do {
 					ProcessSDLEvent(window, event, &inputTracker);
 
@@ -3138,6 +3310,7 @@ int main(int argc, char *argv[]) {
 		while (true) {
 #if PPSSPP_PLATFORM(SWITCH)
 			CheckSwitchOperationMode();
+			PollSwitchMotion();
 #endif
 			// OpenGL mode uses this.
 			{
@@ -3186,6 +3359,9 @@ int main(int argc, char *argv[]) {
 	SDL_DestroySemaphore(battery_poll_thread_sema);
 #endif
 
+#if PPSSPP_PLATFORM(SWITCH)
+	StopSwitchMotion();
+#endif
 	delete joystick;
 
 	// Destroys Draw, which is used in NativeShutdown to shutdown.
@@ -3195,12 +3371,12 @@ int main(int argc, char *argv[]) {
 	SDL_DestroyWindow(window);
 	window = nullptr;
 
-#if defined(__SWITCH2__)
+#if PPSSPP_PLATFORM(SWITCH)
 	// Read before NativeShutdown, which requests an exit itself on every way out.
 	const bool quitRequested = g_QuitRequested;
 #endif
 	NativeShutdown();
-#if defined(__SWITCH2__) || defined(WOPLAY_SWITCH_MODULE)
+#if PPSSPP_PLATFORM(SWITCH)
 	// (global destructors do not run here: the worker would still run when the homebrew loader takes the process back)
 	g_recentFiles.Shutdown();
 #ifdef WOPLAY_SWITCH_MODULE
@@ -3211,6 +3387,7 @@ int main(int argc, char *argv[]) {
 #if PPSSPP_PLATFORM(SWITCH)
 	saltynx_stop();
 	SwitchLibrary::Shutdown();
+	SwitchThreads_JoinDetached();
 #endif
 
 
@@ -3242,12 +3419,14 @@ int main(int argc, char *argv[]) {
 #endif
 
 #if PPSSPP_PLATFORM(SWITCH)
-#if defined(__SWITCH2__)
+	if (mainThreadKnown) {
+		svcSetThreadCoreMask(CUR_THREAD_HANDLE, mainThreadCore, (u32)mainThreadCores);
+		svcSetThreadPriority(CUR_THREAD_HANDLE, mainThreadPriority);
+	}
 	// Quitting the launcher still shows one frame whose MainScreen asks to restart into it: the quit wins.
 	if (quitRequested && g_RestartRequested) {
 		g_RestartRequested = false;
 	}
-#endif
 #ifndef WOPLAY_SWITCH_MODULE
 	if (g_RestartRequested) {
 		std::string updateError;
@@ -3257,17 +3436,9 @@ int main(int argc, char *argv[]) {
 			errorApplicationCreate(&error, updateError.c_str(), nullptr);
 			errorApplicationShow(&error);
 		}
-		bool handoffReady = g_restartParams.empty() || SwitchWriteRestartHandoff(g_restartParams);
-#if defined(__SWITCH2__)
-		// No restart: it would start kaiHEN's host game. The loader runs PPSSPP again (envSetNextLoad below).
-		(void)handoffReady;
-#else
-		if (handoffReady && (__nx_applet_type == AppletType_Application || __nx_applet_type == AppletType_SystemApplication)) {
-			appletRestartProgram(nullptr, 0);
-			remove(SWITCH_RESTART_HANDOFF);
-		}
-#endif
-		std::string restartArgs = g_switchExecutablePath;
+		// The loader runs PPSSPP again. appletRestartProgram would start the program that hosts it: the game hbmenu was
+		// opened over, or a forwarder's game.
+		std::string restartArgs = "\"" + g_switchExecutablePath + "\"";
 		if (!g_restartParams.empty()) {
 			restartArgs += " ";
 			restartArgs += g_restartParams;

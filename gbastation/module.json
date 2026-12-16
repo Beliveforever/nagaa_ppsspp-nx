@@ -31,7 +31,7 @@
     }
   ],
   "achievements": false,
-  "version": "1.1.11",
+  "version": "1.1.12",
   "profileStorageVersion": 1,
   "hostSessionVersion": 1,
   "stateExtensions": [
@@ -44,6 +44,7 @@
     "Graphics/VerticalSync",
     "Graphics/LowLatencyPresent",
     "Graphics/InflightFrames",
+    "Graphics/LimitFrameRateTo30",
     "Graphics/FrameSkip",
     "Graphics/AutoFrameSkip",
     "Graphics/RenderDuplicateFrames",

@@ -163,7 +163,7 @@ void BuildGraphicsSettings(SettingsPage *page) {
 	page->Header("Rendering");
 
 #if !PPSSPP_PLATFORM(UWP)
-	page->Setting(&g_Config.iGPUBackend).Visible(HasBackendChoice()).Setup([host](View *view) {
+	page->Setting(&g_Config.iGPUBackend).EnabledFunc([] {return HasBackendChoice(); }).Setup([host](View *view) {
 		PopupMultiChoice *renderingBackendChoice = static_cast<PopupMultiChoice *>(view);
 #if PPSSPP_PLATFORM(SWITCH)
 		renderingBackendChoice->SetFirstChoice((int)GPUBackend::DEKO3D);
@@ -201,7 +201,7 @@ void BuildGraphicsSettings(SettingsPage *page) {
 #if (PPSSPP_PLATFORM(IOS) && !PPSSPP_PLATFORM(TVOS)) || PPSSPP_PLATFORM(ANDROID)
 	// Showing the game there needs a second swapchain. Otherwise the system mirrors the screen.
 	// Looked up each time: the draw context is replaced when Android loses the surface, and this page isn't rebuilt.
-	page->Setting(&g_Config.iExternalDisplay).EnabledFunc([host] {
+	page->Setting(&g_Config.iExternalDisplay).Visible(!System_GetPropertyBool(SYSPROP_EXTERNAL_DISPLAY_BLOCKED)).EnabledFunc([host] {
 		Draw::DrawContext *draw = host->PageScreenManager()->getDrawContext();
 		return draw && draw->GetDeviceCaps().multipleSwapchains;
 	}).OnChange([previous = g_Config.iExternalDisplay](UI::EventParams &e) mutable {
@@ -215,7 +215,7 @@ void BuildGraphicsSettings(SettingsPage *page) {
 #endif
 
 #if PPSSPP_PLATFORM(SWITCH)
-	if (g_Config.iGPUBackend == (int)GPUBackend::VULKAN) {
+	if (g_Config.iGPUBackend == (int)GPUBackend::VULKAN || g_Config.iGPUBackend == (int)GPUBackend::DEKO3D) {
 		page->Bool(&g_Config.bSwitchFrameGeneration, "LSFG 2x").EnabledFunc([] { return !PSP_IsInited() && SwitchLSFG_IsInstalled(); });
 		page->Custom("Optical flow resolution", [host](UI::ViewGroup *parent) -> UI::View * {
 			static const char *names[] = { "Quarter", "Half", "Full" };
@@ -352,6 +352,18 @@ void BuildGraphicsSettings(SettingsPage *page) {
 
 	page->Header();
 	page->Setting(&g_Config.iBloomHack).Disabled(&g_Config.bSoftwareRendering).Hint({I18NCat::GRAPHICS, "ReducesBloomArtifactsHint", "Reduces artifacts in visual effects like blooms at higher resolutions."});
+
+	// On VR, the VR tab has the camera settings.
+	if (deviceType != DEVICE_TYPE_VR) {
+		page->Header("3D camera hacks");
+		page->Setting(&g_Config.b3DCameraHacks);
+		page->Setting(&g_Config.fFieldOfViewPercentage).Enabled(&g_Config.b3DCameraHacks).Hint({I18NCat::GRAPHICS, "FieldOfViewScaleHint", "Widens or narrows the 3D view. Objects near the edges may pop in, since games skip drawing what they think is off screen."});
+		page->Setting(&g_Config.fProjectionAspectRatio).Enabled(&g_Config.b3DCameraHacks);
+		page->Setting(&g_Config.fCameraDistance).Enabled(&g_Config.b3DCameraHacks);
+		page->Setting(&g_Config.fCameraHeight).Enabled(&g_Config.b3DCameraHacks);
+		page->Setting(&g_Config.fCameraSide).Enabled(&g_Config.b3DCameraHacks);
+		page->Setting(&g_Config.fCameraPitch).Enabled(&g_Config.b3DCameraHacks);
+	}
 
 	page->Header("Latency");
 

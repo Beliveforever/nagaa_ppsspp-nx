@@ -39,6 +39,10 @@
 #include <ctime>
 #include <memory>
 
+#if PPSSPP_PLATFORM(SWITCH)
+#include <algorithm>
+#include <malloc.h>
+#endif
 #include <sys/types.h>
 
 #include "Common/Log.h"
@@ -239,8 +243,8 @@ FILE *OpenCFile(const Path &path, const char *mode) {
 		FILE *f = filestream_open(path.c_str(), RETRO_VFS_FILE_ACCESS_READ, RETRO_VFS_FILE_ACCESS_HINT_NONE);
 		INFO_LOG(Log::IO, "OpenCFile(%s): Opening content file for read (libretro vfs): %s", path.c_str(), f ? "ok" : "null");
 		return f;
-	} else if (!strcmp(mode, "w") || !strcmp(mode, "wb") || !strcmp(mode, "wt") || !strcmp(mode, "at") || !strcmp(mode, "a")) {
-		bool append = !strcmp(mode, "at") || !strcmp(mode, "a");
+	} else if (!strcmp(mode, "w") || !strcmp(mode, "wb") || !strcmp(mode, "wt") || !strcmp(mode, "at") || !strcmp(mode, "a") || !strcmp(mode, "ab")) {
+		bool append = !strcmp(mode, "at") || !strcmp(mode, "a") || !strcmp(mode, "ab");
 		FILE *f = filestream_open(path.c_str(), append && Exists(path) ? RETRO_VFS_FILE_ACCESS_WRITE | RETRO_VFS_FILE_ACCESS_UPDATE_EXISTING : RETRO_VFS_FILE_ACCESS_WRITE, RETRO_VFS_FILE_ACCESS_HINT_NONE);
 		INFO_LOG(Log::IO, "OpenCFile(%s): Opening content file for write (libretro vfs): %s", path.c_str(), f ? "ok" : "null");
 		if (f != nullptr && append) {
@@ -344,6 +348,69 @@ void CloseFD(int fd) {
 	close(fd);
 #endif
 }
+
+#if PPSSPP_PLATFORM(SWITCH)
+static constexpr size_t SHARED_PAGE_SIZE = 0x1000;
+static constexpr size_t SHARED_CHUNK_SIZE = 0x100000;
+
+typedef std::unique_ptr<uint8_t, decltype(&free)> SharedChunk;
+
+static SharedChunk AllocateSharedChunk(size_t size) {
+	const size_t rounded = (size + SHARED_PAGE_SIZE - 1) & ~(SHARED_PAGE_SIZE - 1);
+	return SharedChunk((uint8_t *)memalign(SHARED_PAGE_SIZE, std::min(rounded, SHARED_CHUNK_SIZE)), &free);
+}
+
+ssize_t ReadSharedMemory(int fd, void *data, size_t size) {
+	// Too small to hold a whole page.
+	if (size < SHARED_PAGE_SIZE) {
+		return read(fd, data, size);
+	}
+	SharedChunk chunk = AllocateSharedChunk(size);
+	if (!chunk) {
+		errno = ENOMEM;
+		return -1;
+	}
+	size_t total = 0;
+	while (total < size) {
+		const size_t wanted = std::min(size - total, SHARED_CHUNK_SIZE);
+		const ssize_t bytes = read(fd, chunk.get(), wanted);
+		if (bytes < 0) {
+			return -1;
+		}
+		memcpy((uint8_t *)data + total, chunk.get(), bytes);
+		total += bytes;
+		if ((size_t)bytes < wanted) {
+			break;
+		}
+	}
+	return total;
+}
+
+ssize_t WriteSharedMemory(int fd, const void *data, size_t size) {
+	if (size < SHARED_PAGE_SIZE) {
+		return write(fd, data, size);
+	}
+	SharedChunk chunk = AllocateSharedChunk(size);
+	if (!chunk) {
+		errno = ENOMEM;
+		return -1;
+	}
+	size_t total = 0;
+	while (total < size) {
+		const size_t wanted = std::min(size - total, SHARED_CHUNK_SIZE);
+		memcpy(chunk.get(), (const uint8_t *)data + total, wanted);
+		const ssize_t bytes = write(fd, chunk.get(), wanted);
+		if (bytes < 0) {
+			return -1;
+		}
+		total += bytes;
+		if ((size_t)bytes < wanted) {
+			break;
+		}
+	}
+	return total;
+}
+#endif
 
 
 #ifdef _WIN32
@@ -585,13 +652,13 @@ bool Delete(const Path &filename, bool quiet) {
 		return false;
 	}
 
-	// Return true because we care about the file no
-	// being there, not the actual delete.
+	// A failure, like for content URIs. Callers that retry with another spelling of the name
+	// (DirectoryFileSystem::RemoveFile) depend on it.
 	if (!Exists(filename)) {
 		if (!quiet) {
-			WARN_LOG(Log::IO, "Delete: '%s' already does not exist", filename.c_str());
+			WARN_LOG(Log::IO, "Delete: '%s' does not exist", filename.c_str());
 		}
-		return true;
+		return false;
 	}
 
 	// We can't delete a directory
@@ -1231,7 +1298,17 @@ bool OpenFileInEditor(const Path &fileName) {
 #else
 	iniFile = "xdg-open ";
 #endif
-	iniFile.append(fileName.ToString());
+	// Single-quoted for the shell, so spaces and the like in the path survive. A ' ends the quote,
+	// adds an escaped ' and starts a new one.
+	iniFile += '\'';
+	for (char c : fileName.ToString()) {
+		if (c == '\'') {
+			iniFile += "'\\''";
+		} else {
+			iniFile += c;
+		}
+	}
+	iniFile += '\'';
 	NOTICE_LOG(Log::Boot, "Launching %s", iniFile.c_str());
 	int retval = system(iniFile.c_str());
 	if (retval != 0) {

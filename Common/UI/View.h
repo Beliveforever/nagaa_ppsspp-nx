@@ -122,6 +122,13 @@ struct Theme {
 
 	// TODO: Should it be here?
 	float choiceRoundRadius = 16.0f;
+
+	// For gamepads: the focused item is round on its own, values change with left and right (and show arrows),
+	// and checkboxes are drawn as switches, in these colors.
+	bool gamepadItems = false;
+	uint32_t switchOnColor = 0xFF000000;
+	uint32_t switchOffColor = 0xFF000000;
+	uint32_t switchKnobColor = 0xFFFFFFFF;
 };
 
 // The four cardinal directions should be enough, plus Prev/Next in "element order".
@@ -374,6 +381,9 @@ private:
 
 View *GetFocusedView();
 
+// position goes from 0 (off) to 1 (on).
+void DrawSwitch(UIContext &dc, const Bounds &bounds, float position, uint32_t onColor, float alpha = 1.0f);
+
 class Tween;
 class CallbackColorTween;
 
@@ -519,6 +529,9 @@ public:
 	}
 
 protected:
+	// How focus shows on views that can't be activated (disabled or inert ones), which keep their background.
+	void DrawFocusOutline(UIContext &dc, float radius) const;
+
 	// Inputs to layout
 	std::unique_ptr<LayoutParams> layoutParams_;
 
@@ -640,14 +653,33 @@ private:
 	bool ignoreText_ = false;
 };
 
+// Repeats a held slider key, slowly at first and then faster.
+class SliderKeyRepeat {
+public:
+	void Start(InputKeyCode key);
+	void Stop() { key_ = NKCODE_UNKNOWN; }
+	bool IsHeld(InputKeyCode key) const { return key_ != NKCODE_UNKNOWN && key_ == key; }
+	InputKeyCode Key() const { return key_; }
+	// How many steps to take now. numSteps is how many steps the slider's whole range has.
+	int Update(int numSteps);
+
+private:
+	InputKeyCode key_ = NKCODE_UNKNOWN;
+	double startTime_ = 0.0;
+	double lastTime_ = 0.0;
+	double accum_ = 0.0;
+};
+
 class Slider : public Clickable {
 public:
 	Slider(int *value, int minValue, int maxValue, int step = 1, LayoutParams *layoutParams = nullptr)
-		: Clickable(layoutParams), value_(value), showPercent_(false), minValue_(minValue), maxValue_(maxValue), paddingLeft_(5), paddingRight_(70), repeat_(-1) {
+		: Clickable(layoutParams), value_(value), showPercent_(false), minValue_(minValue), maxValue_(maxValue), paddingLeft_(5), paddingRight_(70) {
 		step_ = step <= 0 ? 1 : step;
 	}
 	void Draw(UIContext &dc) override;
 	std::string DescribeText() const override;
+	// Left and right change the value.
+	bool CanMoveFocus(FocusMove dir) const override { return dir != FocusMove::LEFT && dir != FocusMove::RIGHT; }
 	bool Key(const KeyInput &input) override;
 	bool Touch(const TouchInput &input) override;
 	void Update() override;
@@ -674,18 +706,19 @@ private:
 	float paddingLeft_;
 	float paddingRight_;
 	int step_;
-	int repeat_ = 0;
 	const int *fixedChoices_ = nullptr;
 	size_t numFixedChoices_ = 0;
-	InputKeyCode repeatCode_ = NKCODE_UNKNOWN;
+	SliderKeyRepeat repeat_;
 };
 
 class SliderFloat : public Clickable {
 public:
 	SliderFloat(float *value, float minValue, float maxValue, LayoutParams *layoutParams = 0)
-		: Clickable(layoutParams), value_(value), minValue_(minValue), maxValue_(maxValue), paddingLeft_(5), paddingRight_(70), repeat_(-1) {}
+		: Clickable(layoutParams), value_(value), minValue_(minValue), maxValue_(maxValue), paddingLeft_(5), paddingRight_(70) {}
 	void Draw(UIContext &dc) override;
 	std::string DescribeText() const override;
+	// Left and right change the value.
+	bool CanMoveFocus(FocusMove dir) const override { return dir != FocusMove::LEFT && dir != FocusMove::RIGHT; }
 	bool Key(const KeyInput &input) override;
 	bool Touch(const TouchInput &input) override;
 	void Update() override;
@@ -704,8 +737,7 @@ private:
 	float maxValue_;
 	float paddingLeft_;
 	float paddingRight_;
-	int repeat_;
-	InputKeyCode repeatCode_ = NKCODE_UNKNOWN;
+	SliderKeyRepeat repeat_;
 };
 
 // Basic button that modifies a bitfield based on the pressed status. Supports multitouch.
@@ -800,6 +832,9 @@ public:
 	void SetIconLeft(ImageID iconImage) {
 		image_ = iconImage;
 	}
+	ImageID GetIconLeft() const {
+		return image_;
+	}
 	void SetIconRight(ImageID iconImage, float scale = 1.0f, float rot = 0.0f, bool flipH = false, bool keepColor = true) {
 		rightIconKeepColor_ = keepColor;
 		rightIconScale_ = scale;
@@ -827,11 +862,20 @@ public:
 	void SetSelectedIndicator(bool selected) {
 		selected_ = selected;
 	}
+	// Replaces the theme's colors while it has no focus and isn't pressed.
+	void SetTileColors(uint32_t background, uint32_t icon) {
+		tileColor_ = background;
+		iconColor_ = icon;
+	}
 
 protected:
 	void ClickInternal() override;
 	// hackery
 	virtual bool IsSticky() const { return false; }
+
+	// GetContentDimensionsBySpec, but with textPadding in place of textPadding_.
+	void MeasureWithTextPadding(const UIContext &dc, MeasureSpec horiz, const Padding &textPadding, float &w, float &h) const;
+	void GetTextPadding(const UIContext &dc, float *left, float *right) const;
 
 	std::string text_;
 	std::string smallText_;
@@ -850,6 +894,8 @@ protected:
 	bool hideTitle_ = false;
 	float shine_ = false;
 	bool iconOnly_ = false;
+	uint32_t tileColor_ = 0;
+	uint32_t iconColor_ = 0;
 
 private:
 	bool selected_ = false;
@@ -923,13 +969,44 @@ public:
 		passwordMasking_ = true;
 	}
 
+	bool Key(const KeyInput &key) override;
+	bool Touch(const TouchInput &input) override;
+	void Update() override;
+	bool CanMoveFocus(FocusMove dir) const override { return !stepping_ || (dir != FocusMove::LEFT && dir != FocusMove::RIGHT); }
+
+	// With Theme::gamepadItems, left and right change the value. Off for a change that needs more than that, like a restart.
+	void SetSteppable(bool steppable) { steppable_ = steppable; }
+
 protected:
+	virtual bool CanStep() const { return false; }
+	virtual void Step(int direction) {}
+	// How many steps the whole range has, for holding the button. 0 to not speed up.
+	virtual int NumSteps() const { return 0; }
+	void ClickInternal() override;
+
 	virtual std::string ValueText(bool *shadow) const = 0;
 	virtual ImageID ValueImage() const { return ImageID::invalid(); }
 
 	float CalculateValueScale(const UIContext &dc, std::string_view valueText, float availWidth) const;
 
+	// ValueText, masked if it's a password.
+	std::string DisplayedValueText(bool *shadow) const;
+	bool ShowsTitle() const {
+		return !text_.empty() && !hideTitle_;
+	}
+
 	bool passwordMasking_ = false;
+
+private:
+	bool ShowsArrows(const UIContext &dc) const;
+
+	bool steppable_ = true;
+	bool stepping_ = false;
+	SliderKeyRepeat repeat_;
+	// Where the arrows are, and where the last touch was.
+	Bounds arrows_[2];
+	float touchX_ = 0.0f;
+	bool touching_ = false;
 };
 
 class ChoiceWithCallbackValueDisplay : public AbstractChoiceWithValueDisplay {
@@ -980,6 +1057,7 @@ public:
 
 	void Draw(UIContext &dc) override;
 	std::string DescribeText() const override;
+	void GetContentDimensionsBySpec(const UIContext &dc, MeasureSpec horiz, MeasureSpec vert, float &w, float &h) const override;
 	void GetContentDimensions(const UIContext &dc, float &w, float &h) const override;
 
 	//allow external agents to toggle the checkbox
@@ -1178,6 +1256,8 @@ class ClickableTextView : public TextView {
 public:
 	ClickableTextView(std::string_view text, LayoutParams *layoutParams = 0)
 		: TextView(text, layoutParams) {}
+	ClickableTextView(std::string_view text, int alignFlags, LayoutParams *layoutParams = 0)
+		: TextView(text, alignFlags, layoutParams) {}
 	bool Touch(const TouchInput &input) override;
 	bool Key(const KeyInput &input) override;
 
@@ -1202,6 +1282,9 @@ public:
 	void SetPadding(Margins padding) {
 		padding_ = padding;
 	}
+	// For platforms where the view can't be typed into directly: tapping or activating it
+	// edits the text in the system's text input dialog (System_InputBoxGetString) instead.
+	void SetUseInputDialog(int requesterToken) { inputDialogToken_ = requesterToken; }
 
 	void FocusChanged(FocusFlags focusFlags) override;
 
@@ -1235,6 +1318,9 @@ private:
 	bool passwordMasking_ = false;
 	int align_ = 0;
 	int selectAtX_ = -1;  // on next draw, will select the character closest to this X coordinate. Used for touch selection.
+	int inputDialogToken_ = -1;
+
+	void OpenInputDialog();
 	// TODO: Selections
 };
 

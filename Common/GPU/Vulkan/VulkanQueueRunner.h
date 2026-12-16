@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <mutex>
 #include <condition_variable>
@@ -49,7 +50,7 @@ enum class PipelineFlags : u8 {
 	USES_DEPTH_STENCIL = (1 << 2),  // Reads or writes the depth or stencil buffers.
 	// Note: (1 << 3) is free, it used to be USES_GEOMETRY_SHADER.
 	USES_MULTIVIEW = (1 << 4),  // Inherited from the render pass it was created with.
-	USES_DISCARD = (1 << 5),
+	WANTS_SAMPLE_SHADING = (1 << 5),  // Shade per sample with MSAA. Set for draws that can discard.
 	USES_FLAT_SHADING = (1 << 6),
 };
 ENUM_CLASS_BITOPS(PipelineFlags);
@@ -224,6 +225,11 @@ class VulkanQueueRunner {
 public:
 	VulkanQueueRunner(VulkanContext *vulkan) : vulkan_(vulkan), renderPasses_(16) {}
 
+#if defined(__SWITCH2__)
+	// GameShare's guest screen: after the backbuffer pass, the frame is copied into its image too
+	void SetMirrorSwapchain(VKRSwapchain *swapchain) { mirrorSwapchain_.store(swapchain, std::memory_order_release); }
+#endif
+
 	void SetBackbuffer(VkFramebuffer fb, VkImage img) {
 		backbuffer_ = fb;
 		backbufferImage_ = img;
@@ -290,6 +296,10 @@ private:
 	void PerformBlit(const VKRStep &pass, VkCommandBuffer cmd);
 	void PerformReadback(const VKRStep &pass, VkCommandBuffer cmd, FrameData &frameData);
 	void PerformReadbackImage(const VKRStep &pass, VkCommandBuffer cmd);
+#if defined(__SWITCH2__)
+	void PerformMirrorCopy(VkCommandBuffer cmd, FrameData &frameData);
+	std::atomic<VKRSwapchain *> mirrorSwapchain_{nullptr};
+#endif
 
 	void LogRenderPass(const VKRStep &pass, bool verbose);
 	void LogCopy(const VKRStep &pass);

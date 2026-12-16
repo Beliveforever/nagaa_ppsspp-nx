@@ -22,6 +22,9 @@
 #include <string>
 #include <vector>
 
+#include <sys/stat.h>
+#include <unistd.h>
+
 namespace
 {
 #ifdef WOPLAY_SWITCH_MODULE
@@ -35,6 +38,8 @@ void MigrateShaderDll() {
 }
 #else
 constexpr const char* kShaderDllPath = "/switch/ppsspp-nx/lsfg/Lossless.dll";
+// The folder homebrew share Lossless.dll in: looked in first.
+constexpr const char* kSharedShaderDllPath = "sdmc:/config/lsfg/Lossless.dll";
 #endif
 
 std::atomic_bool s_prepared{false};
@@ -190,7 +195,7 @@ bool TryCreateRuntime(VkQueue queue)
 		.extent = s_extent,
 		.swapchain_images = s_swapchainImages.data(),
 		.swapchain_image_count = static_cast<uint32_t>(s_swapchainImages.size()),
-		.shader_dll_path = kShaderDllPath,
+		.shader_dll_path = SwitchLSFG_DllPath(),
 		.flow_scale = s_flowScale,
 		.performance_mode = s_performanceMode,
 	};
@@ -199,15 +204,45 @@ bool TryCreateRuntime(VkQueue queue)
 }
 }
 
+#ifdef WOPLAY_SWITCH_MODULE
+const char* SwitchLSFG_DllPath() { return kShaderDllPath; }
+bool SwitchLSFG_DllInstalled() { return FileReadable(kShaderDllPath); }
+void SwitchLSFG_ShareDll() { MigrateShaderDll(); }
+#else
+const char* SwitchLSFG_DllPath()
+{
+	return !FileReadable(kSharedShaderDllPath) && FileReadable(kShaderDllPath) ? kShaderDllPath : kSharedShaderDllPath;
+}
+
+bool SwitchLSFG_DllInstalled()
+{
+	return FileReadable(kSharedShaderDllPath) || FileReadable(kShaderDllPath);
+}
+
+void SwitchLSFG_ShareDll()
+{
+	if (FileReadable(kSharedShaderDllPath) || !FileReadable(kShaderDllPath))
+		return;
+	mkdir("sdmc:/config", 0777);
+	mkdir("sdmc:/config/lsfg", 0777);
+	if (std::rename(kShaderDllPath, kSharedShaderDllPath) == 0)
+		rmdir("/switch/ppsspp-nx/lsfg");  // stays when something else is in it
+}
+
+#endif
+
 void SwitchLSFG_Configure(bool prepared, float flowScale, bool performanceMode, bool deko3d) {
 	s_flowScale = FlowScale(flowScale);
 	s_performanceMode = performanceMode;
-#ifdef WOPLAY_SWITCH_MODULE
-	MigrateShaderDll();
-#endif
-	const bool installed = FileReadable(kShaderDllPath);
+	const bool installed = SwitchLSFG_DllInstalled();
 	s_installed.store(installed, std::memory_order_release);
 	s_deko3d.store(deko3d, std::memory_order_release);
+#ifdef WOPLAY_EDEN_TEST
+	// Eden cannot decode all NVK constant-buffer instructions. Keep the
+	// workaround separate from frame generation and out of hardware builds.
+	if (!deko3d)
+		EnableNvkNoCbuf();
+#endif
 	prepared = prepared && installed && (deko3d || EnableNvkNoCbuf());
 	s_prepared.store(prepared, std::memory_order_release);
 	s_sessionOverride.store(-1, std::memory_order_release);
@@ -485,22 +520,9 @@ bool SwitchLSFG_IsHighRatePassthrough()
 		s_highRatePassthrough.load(std::memory_order_acquire);
 }
 
-bool SwitchLSFG_DoublesSourceRate(float sourceFPS)
+bool SwitchLSFG_RequestEnabled(bool enabled)
 {
-	if (sourceFPS >= 27.0f && sourceFPS <= 33.5f)
-		return true;
-#if defined(__SWITCH2__)
-	// A 50/60 FPS game: handheld (120 Hz), or docked with Drako3D and the 120 Hz Docked Mode option.
-	if (sourceFPS >= 45.0f && sourceFPS <= 62.0f)
-		return nx2DisplayRefreshRate() >= 120 ||
-			   (s_deko3d.load(std::memory_order_acquire) && g_Config.bSwitchFrameGeneration120Hz);
-#endif
-	return false;
-}
-
-bool SwitchLSFG_RequestEnabled(bool enabled, float sourceFPS)
-{
-	if (enabled && (!s_available.load(std::memory_order_acquire) || !SwitchLSFG_DoublesSourceRate(sourceFPS)))
+	if (enabled && !s_available.load(std::memory_order_acquire))
 		return false;
 	s_sessionOverride.store(enabled ? 1 : 0, std::memory_order_release);
 	s_enabledRequested.store(enabled, std::memory_order_release);

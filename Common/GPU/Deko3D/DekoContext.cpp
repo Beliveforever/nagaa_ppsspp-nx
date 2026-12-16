@@ -34,6 +34,7 @@
 #include "Common/Crypto/sha1.h"
 #include "Common/GPU/Deko3D/DekoMemoryPool.h"
 #include "Common/GPU/Deko3D/ShaderCompiler.h"
+#include "Common/GPU/Deko3D/ShaderDiskCache.h"
 #include "Common/GPU/Deko3D/LSFGFrameGenerator.h"
 #include "Common/GPU/Deko3D/LSFGFramePacer.h"
 #include "Common/GPU/Deko3D/LSFGShaders.h"
@@ -445,10 +446,25 @@ private:
 	Upload Allocate(uint32_t size, uint32_t alignment = 256);
 	Upload Push(const void *data, uint32_t size, uint32_t alignment = 256);
 	void Submit(bool wait);
+	void Kick();
 	void CollectRetired();
 	void ResetRenderBindings();
 	void UpdateFrameGeneration();
 	bool PresentImage(const DkImage &image, uint32_t width, uint32_t height);
+#if defined(__SWITCH2__)
+public:
+	bool OpenGuestScreen(void *window);
+	void CloseGuestScreen();
+private:
+	// The frame's final image scaled into the guest screen's image (recorded in the frame's commands;
+	// -1 without a guest screen), presented after the frame
+	int RecordGuestCopy(const DkImage &source, uint32_t width, uint32_t height);
+	void PresentGuestCopy(int slot);
+	dk::UniqueMemBlock guestMemory_;
+	std::array<dk::Image, 2> guestImages_;
+	dk::UniqueSwapchain guestSwapchain_;
+	uint32_t guestWidth_ = 0, guestHeight_ = 0;
+#endif
 	bool ReportQueueFault(const char *operation);
 	dk::UniqueMemBlock AllocateOrReclaim(uint32_t size, uint32_t flags, const char *tag);
 	void ReclaimMemory();
@@ -481,7 +497,9 @@ private:
 	SwitchLSFGDekoState frameGenerationState_;
 	bool highRefreshRequested_ = false;
 	std::future<Deko3DLSFG::PreparedShaders> framePreparation_;
-	std::thread framePreparationThread_;
+	// (made with the first shader, under CreateNativeShader's lock)
+	std::unique_ptr<Deko3DShaderDiskCache> shaderDiskCache_;
+	std::thread framePreparationThread_, compilerWarmup_;
 	std::shared_ptr<std::atomic<bool>> framePreparationCancel_;
 	std::string frameShaderDirectory_;
 	bool framePreparationPerformance_ = true, framePreparationStarted_ = false, frameGenerationFailed_ = false;
@@ -572,7 +590,6 @@ bool Context::Init(void *window, std::string *error) {
 	caps_.textureDepthSupported = caps_.blendMinMaxSupported = caps_.provokingVertexLast = true;
 	caps_.texture3DSupported = caps_.textureSwizzleSupported = caps_.samplerLodControl = true;
 	caps_.multiSampleLevelsMask = 1;
-	caps_.verySlowShaderCompiler = true;
 	caps_.framebufferDepthCopySupported = true;
 	caps_.presentModesSupported = PresentMode::FIFO | PresentMode::IMMEDIATE;
 	caps_.presentMaxInterval = 1;
@@ -595,6 +612,28 @@ bool Context::Init(void *window, std::string *error) {
 	if (!nullTexture_ || !defaultSampler_) {
 		return false;
 	}
+	// The first compile of a process sets the compilers up, about 400 ms on a Switch on top of the compile itself.
+	// Here it runs on the render core, which has no thread of its own with this backend, instead of in the frame
+	// that draws with a game's first new shader.
+	compilerWarmup_ = std::thread([] {
+		SetCurrentThreadName("DekoCompilerWarmup");
+		SetCurrentThreadAffinity(ThreadAffinityRole::RENDER_CORE_COMPUTE);
+		static const char *const vertex = "#version 450\n"
+										  "layout(location = 0) in vec4 position;\n"
+										  "layout(location = 0) out vec2 uv;\n"
+										  "void main() { uv = position.xy; gl_Position = position; }\n";
+		static const char *const fragment = "#version 450\n"
+											"layout(set = 0, binding = 1) uniform sampler2D tex;\n"
+											"layout(location = 0) in vec2 uv;\n"
+											"layout(location = 0) out vec4 color;\n"
+											"void main() { color = texture(tex, uv); }\n";
+		std::string binary, error;
+		uint32_t arrays = 0, textures = 0;
+		if (!CompileDeko3DShader(ShaderStage::Vertex, vertex, &binary, &arrays, &textures, &error, 1, nullptr, nullptr) ||
+			!CompileDeko3DShader(ShaderStage::Fragment, fragment, &binary, &arrays, &textures, &error, 1, nullptr, nullptr)) {
+			WARN_LOG(Log::G3D, "deko3d compiler warm-up: %s", error.c_str());
+		}
+	});
 	initialized_ = true;
 	return true;
 }
@@ -609,6 +648,9 @@ Context::~Context() {
 	}
 	if (framePreparationThread_.joinable()) {
 		framePreparationThread_.join();
+	}
+	if (compilerWarmup_.joinable()) {
+		compilerWarmup_.join();
 	}
 	if (device_ && device_->queue) {
 		if (!device_->queue.isInErrorState()) {
@@ -852,6 +894,16 @@ void Context::Submit(bool wait) {
 	}
 }
 
+// Hands what the frame has recorded so far to the GPU, which starts on a submitted list only once the queue is
+// flushed. Recording goes on in the same frame.
+void Context::Kick() {
+	if (!active_ || ReportQueueFault("submit")) {
+		return;
+	}
+	Submit(false);
+	device_->queue.flush();
+}
+
 void Context::CollectRetired() {
 	// Call only after the entire queue is idle, with no new draws recorded.
 	for (Frame &frame : frames_) {
@@ -1066,7 +1118,82 @@ bool Context::PresentImage(const DkImage &image, uint32_t width, uint32_t height
 	return true;
 }
 
-void Context::EndFrame() {}
+#if defined(__SWITCH2__)
+bool Context::OpenGuestScreen(void *window) {
+	CloseGuestScreen();
+	if (R_FAILED(nwindowGetDimensions((NWindow *)window, &guestWidth_, &guestHeight_)) || !guestWidth_ || !guestHeight_) {
+		return false;
+	}
+	dk::ImageLayout layout;
+	dk::ImageLayoutMaker{device_->device}
+		.setFormat(DkImageFormat_RGBA8_Unorm)
+		.setDimensions(guestWidth_, guestHeight_)
+		.setFlags(DkImageFlags_UsageRender | DkImageFlags_UsagePresent | DkImageFlags_Usage2DEngine)
+		.initialize(layout);
+	const uint32_t size = ((uint32_t)layout.getSize() + layout.getAlignment() - 1) & ~(layout.getAlignment() - 1);
+	guestMemory_ = dk::MemBlockMaker{device_->device, (uint32_t)((size * guestImages_.size() + DK_MEMBLOCK_ALIGNMENT - 1) & ~(DK_MEMBLOCK_ALIGNMENT - 1))}
+					   .setFlags(DkMemBlockFlags_GpuCached | DkMemBlockFlags_Image)
+					   .create();
+	if (!guestMemory_) {
+		return false;
+	}
+	std::array<DkImage const *, 2> images{};
+	for (size_t i = 0; i < guestImages_.size(); ++i) {
+		guestImages_[i].initialize(layout, guestMemory_, (uint32_t)(size * i));
+		images[i] = &guestImages_[i];
+	}
+	// (the guest's window paces itself: no nx2 display pacing here)
+	guestSwapchain_ = dk::SwapchainMaker{device_->device, window, images}.create();
+	if (!guestSwapchain_) {
+		guestMemory_ = nullptr;
+		return false;
+	}
+	INFO_LOG(Log::G3D, "Deko3D: GameShare guest screen %ux%u", guestWidth_, guestHeight_);
+	return true;
+}
+
+void Context::CloseGuestScreen() {
+	if (!guestSwapchain_ && !guestMemory_) {
+		return;
+	}
+	if (device_ && device_->queue && !device_->queue.isInErrorState()) {
+		Submit(true);
+		device_->queue.waitIdle();
+	}
+	guestSwapchain_ = nullptr;
+	guestMemory_ = nullptr;
+}
+
+int Context::RecordGuestCopy(const DkImage &source, uint32_t width, uint32_t height) {
+	if (!guestSwapchain_ || device_->queue.isInErrorState()) {
+		return -1;
+	}
+	const int slot = device_->queue.acquireImage(guestSwapchain_);
+	if (slot < 0 || slot >= (int)guestImages_.size()) {
+		return -1;
+	}
+	DkImageView sourceView, destination;
+	dkImageViewDefaults(&sourceView, &source);
+	dkImageViewDefaults(&destination, &guestImages_[slot]);
+	const DkImageRect sourceRect{0, 0, 0, width, height, 1};
+	const DkImageRect guestRect{0, 0, 0, guestWidth_, guestHeight_, 1};
+	auto commands = Commands();
+	commands.barrier(DkBarrier_Full, DkInvalidateFlags_Image);
+	commands.blitImage(sourceView, sourceRect, destination, guestRect, DkBlitFlag_FilterLinear);
+	return slot;
+}
+
+void Context::PresentGuestCopy(int slot) {
+	if (slot >= 0 && guestSwapchain_) {
+		device_->queue.presentImage(guestSwapchain_, slot);
+	}
+}
+#endif
+
+// The frame limiter waits between this and Present: the GPU renders the frame meanwhile.
+void Context::EndFrame() {
+	Kick();
+}
 
 void Context::Present(PresentMode mode) {
 	if (!active_ || ReportQueueFault("present")) {
@@ -1116,6 +1243,10 @@ void Context::Present(PresentMode mode) {
 #else
 		swapchain_.setSwapInterval(generated || mode == PresentMode::FIFO ? 1 : 0);
 #endif
+#if defined(__SWITCH2__)
+		// (the guest gets the real frame only)
+		const int guestSlot = RecordGuestCopy(generatedDisplay_->image, generatedDisplay_->Width(), generatedDisplay_->Height());
+#endif
 		const auto presentStart = std::chrono::steady_clock::now();
 		bool presented = !generated || PresentImage(*frameGenerator_->GeneratedImage(), generatedDisplay_->Width(), generatedDisplay_->Height());
 		presented = presented && PresentImage(generatedDisplay_->image, generatedDisplay_->Width(), generatedDisplay_->Height());
@@ -1129,11 +1260,18 @@ void Context::Present(PresentMode mode) {
 			}
 			device_->queue.flush();
 		}
+#if defined(__SWITCH2__)
+		PresentGuestCopy(guestSlot);
+#endif
 	} else {
 #if defined(__SWITCH2__)
 		nx2DisplayApply(mode == PresentMode::FIFO ? 1 : 0);
 #else
 		swapchain_.setSwapInterval(mode == PresentMode::FIFO ? 1 : 0);
+#endif
+#if defined(__SWITCH2__)
+		const int guestSlot =
+			acquired_ >= 0 ? RecordGuestCopy(backbuffers_[acquired_]->image, backbuffers_[acquired_]->Width(), backbuffers_[acquired_]->Height()) : -1;
 #endif
 		Submit(false);
 		if (ReportQueueFault("present")) {
@@ -1143,6 +1281,9 @@ void Context::Present(PresentMode mode) {
 			device_->queue.presentImage(swapchain_, acquired_);
 			saltynx_frame(1);
 			acquired_ = -1;
+#if defined(__SWITCH2__)
+			PresentGuestCopy(guestSlot);
+#endif
 		} else {
 			// Offscreen/upload-only frames have no present operation to flush them.
 			device_->queue.flush();
@@ -1415,56 +1556,29 @@ ShaderModule *Context::CreateNativeShader(ShaderStage stage, ShaderLanguage lang
 	static std::mutex compilerMutex;
 	std::lock_guard<std::mutex> guard(compilerMutex);
 	std::string source((const char *)data, size), error;
-	struct CacheHeader {
-		uint32_t magic, version, stage, arrays, textures, binarySize;
-		uint8_t sourceHash[20], binaryHash[20];
-	} cache{};
-	cache.magic = 0x434B4544;
-	cache.version = 2;
-	cache.stage = (uint32_t)stage;
 #if defined(__SWITCH2__)
 	// (Ampere code from uam2rt: its own key and directory)
 	std::string identity = "uam2rt-1-ppsspp-5/" + StringFromInt((int)stage) + "/" + StringFromInt(textureBindingBase) + "/" + source;
-#else
-	std::string identity = "uam-c0d76aa9-ppsspp-5/" + StringFromInt((int)stage) + "/" + StringFromInt(textureBindingBase) + "/" + source;
-#endif
-	sha1((uint8_t *)identity.data(), (int)identity.size(), cache.sourceHash);
-	std::string key;
-	for (uint8_t byte : cache.sourceHash) {
-		key += StringFromFormat("%02x", byte);
-	}
-#if defined(__SWITCH2__)
 	const Path directory("/switch/ppsspp-nx/cache/drako3d");
 #else
+	std::string identity = "uam-c0d76aa9-ppsspp-5/" + StringFromInt((int)stage) + "/" + StringFromInt(textureBindingBase) + "/" + source;
 	const Path directory("/switch/ppsspp-nx/cache/deko3d");
 #endif
-	const Path cachePath = directory / (key + ".dksh");
+	uint8_t sourceHash[20];
+	sha1((uint8_t *)identity.data(), (int)identity.size(), sourceHash);
 	std::string compiledBytes;
 	uint32_t arrays = 0, textures = 0;
 	bool fromCache = false;
 	if (g_Config.bShaderCache) {
-		FILE *file = File::OpenCFile(cachePath, "rb");
-		if (file) {
-			CacheHeader saved{};
-			if (fread(&saved, sizeof(saved), 1, file) == 1 && saved.magic == cache.magic && saved.version == cache.version &&
-				saved.stage == cache.stage && !memcmp(saved.sourceHash, cache.sourceHash, 20) && saved.binarySize >= 24 &&
-				saved.binarySize <= 2 * 1024 * 1024) {
-				compiledBytes.resize(saved.binarySize);
-				uint8_t hash[20]{};
-				if (fread(compiledBytes.data(), 1, compiledBytes.size(), file) == compiledBytes.size() && fgetc(file) == EOF) {
-					sha1_context digest;
-					sha1_starts(&digest);
-					sha1_update(&digest, (uint8_t *)&saved, offsetof(CacheHeader, binaryHash));
-					sha1_update(&digest, (uint8_t *)compiledBytes.data(), (int)compiledBytes.size());
-					sha1_finish(&digest, hash);
-					fromCache = memcmp(hash, saved.binaryHash, 20) == 0;
-				}
-				if (fromCache) {
-					arrays = saved.arrays;
-					textures = saved.textures;
-				}
-			}
-			fclose(file);
+		if (!shaderDiskCache_) {
+			shaderDiskCache_ = std::make_unique<Deko3DShaderDiskCache>(directory);
+		}
+		Deko3DShaderDiskCache::Shader cached;
+		fromCache = shaderDiskCache_->Find(sourceHash, (uint32_t)stage, &cached);
+		if (fromCache) {
+			compiledBytes = std::move(cached.binary);
+			arrays = cached.arrays;
+			textures = cached.textures;
 		}
 	}
 	size_t binarySize = 0;
@@ -1538,26 +1652,8 @@ ShaderModule *Context::CreateNativeShader(ShaderStage stage, ShaderLanguage lang
 		return nullptr;
 	}
 	device_->shaderCodeDirty.store(true, std::memory_order_release);
-	if (!fromCache && g_Config.bShaderCache && File::CreateFullPath(directory)) {
-		cache.arrays = arrays;
-		cache.textures = textures;
-		cache.binarySize = (uint32_t)binarySize;
-		sha1_context digest;
-		sha1_starts(&digest);
-		sha1_update(&digest, (uint8_t *)&cache, offsetof(CacheHeader, binaryHash));
-		sha1_update(&digest, (uint8_t *)compiledBytes.data(), (int)compiledBytes.size());
-		sha1_finish(&digest, cache.binaryHash);
-		const Path temporary(cachePath.ToString() + ".tmp");
-		FILE *file = File::OpenCFile(temporary, "wb");
-		if (file) {
-			bool ok = fwrite(&cache, sizeof(cache), 1, file) == 1 && fwrite(binary, 1, binarySize, file) == binarySize;
-			ok = fclose(file) == 0 && ok;
-			if (ok) {
-				File::Rename(temporary, cachePath);
-			} else {
-				File::Delete(temporary);
-			}
-		}
+	if (!fromCache && shaderDiskCache_) {
+		shaderDiskCache_->Add(sourceHash, (uint32_t)stage, {arrays, textures, compiledBytes});
 	}
 	return shader.release();
 }
@@ -2156,6 +2252,8 @@ Image *Context::Color(Framebuffer *framebuffer) {
 		if (ReportQueueFault("acquire") || !EnsureSwapchain()) {
 			return nullptr;
 		}
+		// The game's own passes are recorded: the GPU renders them while this waits for a free swapchain image.
+		Kick();
 		acquired_ = device_->queue.acquireImage(swapchain_);
 	}
 	return acquired_ >= 0 && acquired_ < (int)backbuffers_.size() ? backbuffers_[acquired_].ptr : nullptr;
@@ -2479,7 +2577,10 @@ void Deko3DSetRaster(DrawContext *draw, CullMode cull, bool clamp) { static_cast
 void Deko3DBindUniform(DrawContext *draw, unsigned binding, const void *data, size_t size) {
 	static_cast<Context *>(draw)->BindUniform(binding, data, size);
 }
-void Deko3DSetDepthClamp(DrawContext *draw, bool enabled) { static_cast<Context *>(draw)->DepthClamp(enabled); }
+#if defined(__SWITCH2__)
+bool Deko3DOpenGuestScreen(DrawContext *draw, void *window) { return static_cast<Context *>(draw)->OpenGuestScreen(window); }
+void Deko3DCloseGuestScreen(DrawContext *draw) { static_cast<Context *>(draw)->CloseGuestScreen(); }
+#endif
 
 SamplerState *Deko3DCreateSampler(DrawContext *draw, const SamplerStateDesc &desc, float minLod, float maxLod, float bias) {
 	return static_cast<Context *>(draw)->SamplerWithLod(desc, minLod, maxLod, bias);
