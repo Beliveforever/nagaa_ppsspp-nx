@@ -43,6 +43,13 @@ def package(runtime, build, output):
         for section in tab["sections"]:
             options = section["options"]
             keys = {option["key"] for option in options}
+            if "auto_save_on_exit" in keys and "rewind_max_frames" not in keys:
+                options[:0] = [
+                    dict(key="rewind_interval_seconds", label="倒带记录间隔（秒）", type="int", min=1, max=10, step=1, default=2,
+                         description="绑定倒带快捷键后开始记录。间隔越短，记录越频繁。"),
+                    dict(key="rewind_max_frames", label="倒带记录数量（帧）", type="int", min=5, max=20, step=1, default=10,
+                         description="每帧包含压缩状态和缩略图，大小随游戏变化。建议 10 帧，缓存上限 64 MiB。"),
+                ]
             if "fast_forward_hotkey" in keys and "rewind_hotkey" not in keys:
                 options.append(dict(key="rewind_hotkey", label="倒带", type="binding", default="None"))
     files = {p.relative_to(runtime).as_posix(): p for p in runtime.rglob("*")

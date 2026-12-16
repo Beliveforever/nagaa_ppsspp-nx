@@ -13,6 +13,26 @@
               "default": true
             },
             {
+              "key": "rewind_interval_seconds",
+              "label": "倒带记录间隔（秒）",
+              "type": "int",
+              "min": 1,
+              "max": 10,
+              "step": 1,
+              "default": 2,
+              "description": "绑定倒带快捷键后开始记录。间隔越短，记录越频繁。"
+            },
+            {
+              "key": "rewind_max_frames",
+              "label": "倒带记录数量（帧）",
+              "type": "int",
+              "min": 5,
+              "max": 20,
+              "step": 1,
+              "default": 10,
+              "description": "每帧含 225 KiB 缩略图，压缩状态大小随游戏变化。建议 10 帧，内存充足可调至 20 帧。"
+            },
+            {
               "key": "General/SaveStateSlotCount",
               "label": "即时存档栏位数",
               "type": "int",

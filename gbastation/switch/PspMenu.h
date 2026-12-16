@@ -9,6 +9,8 @@ struct WoPspMenu {
     void (*expand)(void *, int);
     void (*erase)(void *, int, int);
     int points;
+    unsigned long long historyBytes, sharedBytes;
+    int measuredPoints;
     bool direct, saveOnExit;
     const char *binding;
     double (*age)(void *, int);

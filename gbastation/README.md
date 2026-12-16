@@ -17,7 +17,7 @@ Use the layout with GBAStationEX, mesa-switch, woplay-mgba, woplay-snes9x and wo
 ```bash
 export SWITCH_MESA_PREFIX="$PWD/../mesa-switch/mesa-unified-install-26.3.1/opt/devkitpro/portlibs/switch"
 WOPLAY_SWITCH_MODULE=ON WOPLAY_LOCAL_MESA=1 bash scripts/build-switch.sh
-python -B ../GBAStationEX/tools/cores/native/package.py . switch build-woplay-switch/PPSSPP.nro ../release/switch/modules/ppsspp/ppsspp-1.1.14-switch.zip
+python -B ../GBAStationEX/tools/cores/native/package.py . switch build-woplay-switch/PPSSPP.nro ../release/switch/modules/ppsspp/ppsspp-1.1.15-switch.zip
 ```
 
 The script builds the shared menu in build-woplay-menu before linking the emulator. Rebuild that target after changing the shared SDK or a postprocessing shader. The menu object exports only the bridge functions because PPSSPP links its own ImGui and glslang. The hardware build uses the regular PSP memory map. The separate WOPLAY_EDEN_TEST build uses masked PSP memory and disables NVK constant buffers for Eden. Leave it off for hardware. The hardware module only prepares LSFG at boot when both the game's setting and the shared Lossless.dll are present. Restart the game to enable LSFG after a launch without it.
@@ -38,12 +38,12 @@ Use a clean staging directory for WOPLAY_PSP_RUNTIME with the Windows WoPlay mod
 ```bash
 cmake -S gbastation/windows -B build-woplay-host-windows -G Ninja -DCMAKE_BUILD_TYPE=Release -DWOPLAY_PSP_RUNTIME="$WOPLAY_PSP_RUNTIME"
 cmake --build build-woplay-host-windows --target woplay-ppsspp woplay-ppsspp-launcher
-python -B gbastation/windows/package.py "$WOPLAY_PSP_RUNTIME" build-woplay-host-windows ../release/windows-x64/modules/ppsspp/ppsspp-1.1.14-windows-x64.zip
+python -B gbastation/windows/package.py "$WOPLAY_PSP_RUNTIME" build-woplay-host-windows ../release/windows-x64/modules/ppsspp/ppsspp-1.1.15-windows-x64.zip
 ```
 
 ## Rewind and save groups
 
-Assign the rewind binding to start recording. On Switch a snapshot is requested every two seconds while playing offline. PPSSPP keeps up to 20 states in memory and compresses them on its save worker. The GPU produces a 320 x 180 preview for each point. Press rewind to open the timeline, move left or right, then select A to restore or B to cancel. The Windows host uses the same timeline with a 64 MiB compressed history budget.
+Assign the rewind binding to start recording. On Switch a snapshot is requested every two seconds by default while playing offline. Set the interval (1–10 seconds) and point limit (5–20, default 10) under Rewind. The menu averages completed compressed snapshots and their previews, excluding shared buffers. PPSSPP keeps the states in memory and compresses them on its save worker. The GPU produces a 320 x 180 preview for each point. Press rewind to open the timeline, move left or right, then select A to restore or B to cancel. The Windows host uses the same timeline with a 64 MiB compressed history budget.
 
 Manual, automatic and rolling saves start with ten slots each and can be expanded separately. Quick save fills a vacant rolling slot first, then replaces the oldest. Quick load uses the latest rolling slot. Exit and startup use the automatic group. Switch files keep their existing game prefix for manual saves, append _auto or _cycle for the two rotating groups, and keep the same zero-based .ppst and .jpg pairs. The per-game _slots.ini records capacity, timestamps and write order. Keep this file when backing up the states.
 

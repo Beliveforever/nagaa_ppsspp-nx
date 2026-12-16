@@ -31,6 +31,8 @@ public:
 	// there's nothing to rewind to), and once RestoreDecoded, FinishRestore applies it.
 	bool StartRestore(int offset = -1);
 #ifdef WOPLAY_SWITCH_MODULE
+	void SetLimit(int limit);
+	void Measure(WoPspMenu &menu) const;
 	std::vector<WoPSP::Point> Points() const;
 #endif
 	bool RestoreDecoded() const { return restoreDecoded_; }

@@ -165,6 +165,10 @@ for tab in tabs:
         tab["pausePage"] = "display"
 tabs[0]["sections"][0]["options"][:0] = [
     dict(key="save_on_exit", label="退出时自动存档", type="bool", default=True),
+    dict(key="rewind_interval_seconds", label="倒带记录间隔（秒）", type="int", min=1, max=10, step=1, default=2,
+         description="绑定倒带快捷键后开始记录。间隔越短，记录越频繁。"),
+    dict(key="rewind_max_frames", label="倒带记录数量（帧）", type="int", min=5, max=20, step=1, default=10,
+         description="每帧含 225 KiB 缩略图，压缩状态大小随游戏变化。建议 10 帧，内存充足可调至 20 帧。"),
 ]
 tabs[2]["sections"][0]["options"].append(dict(
     key="Graphics/PrecompilePipelinesOnBoot", label="启动时预编译管线", type="enum", default="False",

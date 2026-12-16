@@ -33,6 +33,9 @@ inline void ConfigurePspMenu(gbastation::menus::CoreActions &a, WoPauseFrame &fr
         frame.action = cmd == Cmd::SaveState ? WoSave : WoLoad;
         frame.index = int(group) * WoPspMenu::stride + n;
     };
+    a.rewindMemory = [&m]{
+        return menus::CoreActions::RewindMemory{size_t(m.measuredPoints),size_t(m.historyBytes),size_t(m.sharedBytes),0};
+    };
     if (!m.points) return;
     a.openRewind = m.direct;
     a.rewindView = [&frame, &m, timeline=Timeline{}, reset=true](const resources::Fonts &fonts,

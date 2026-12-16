@@ -74,6 +74,40 @@ bool StateRingbuffer::BaseAlive(int generation) const {
 }
 
 #ifdef WOPLAY_SWITCH_MODULE
+void StateRingbuffer::SetLimit(int limit) {
+	limit = std::clamp(limit, 5, REWIND_NUM_STATES);
+	if (limit == size_ || restoreActive_)
+		return;
+	// Only on a settings change. Keep the newest snapshots and their base generations.
+	WaitForWorker();
+	std::vector<RewindState> kept(limit);
+	std::vector<int> generations(limit);
+	count_ = std::min(count_, limit);
+	for (int i = 0; i < count_; ++i) {
+		const int slot = (next_ - count_ + i + size_) % size_;
+		kept[i] = std::move(states_[slot]);
+		generations[i] = baseMapping_[slot];
+	}
+	states_.swap(kept);
+	baseMapping_.swap(generations);
+	size_ = limit;
+	next_ = count_ % size_;
+}
+
+void StateRingbuffer::Measure(WoPspMenu &menu) const {
+	menu.measuredPoints = 0;
+	menu.historyBytes = 0;
+	menu.sharedBytes = buffer_.capacity() + bases_[0].capacity() + bases_[1].capacity();
+	// The newest slot can still be in use by the compression worker. Do not wait for it.
+	for (int i = compressPending_ ? 1 : 0; i < count_; ++i) {
+		const auto &state = states_[(next_ - 1 - i + size_) % size_];
+		if (!state.empty() && state.preview && state.preview->ready) {
+			menu.historyBytes += state.stateBuffer.capacity() + state.preview->pixels.capacity();
+			++menu.measuredPoints;
+		}
+	}
+}
+
 std::vector<WoPSP::Point> StateRingbuffer::Points() const {
 	std::vector<WoPSP::Point> points;
 	const double now = CoreTiming::GetGlobalTimeUs() / 1000000.0;

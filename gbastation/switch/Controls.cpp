@@ -5,6 +5,7 @@
 
 #include <switch.h>
 #include <cstdio>
+#include <cstdlib>
 #include <algorithm>
 #include <string_view>
 #include "Core/HLE/sceCtrl.h"
@@ -101,7 +102,9 @@ void ApplyBindings() {
 	const std::string_view rewind = wo_option("psp.key.rewind", "None");
 	Bind(VIRTKEY_REWIND, rewind);
 	// Off by default. Avoid periodic PSP snapshots until the player assigns rewind.
-	g_Config.iRewindSnapshotInterval = rewind.empty() || rewind == "None" ? 0 : 2;
+	const int interval = std::clamp(std::atoi(wo_option("rewind_interval_seconds", "2")), 1, 10);
+	g_Config.iRewindSnapshotInterval = rewind.empty() || rewind == "None" ? 0 : interval;
+	SaveState::SetRewindLimit(std::atoi(wo_option("rewind_max_frames", "10")));
 	if (!g_Config.iRewindSnapshotInterval && SaveState::CanRewind())
 		SaveState::DiscardRewind();
 	KeyMap::UpdateNativeMenuKeys();

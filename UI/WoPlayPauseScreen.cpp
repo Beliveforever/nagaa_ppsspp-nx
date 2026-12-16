@@ -316,6 +316,7 @@ void WoPlayPauseScreen::OpenShared() {
 		slots_->Connect(menu_);
 		points_ = g_Config.iRewindSnapshotInterval > 0 ? SaveState::RewindPoints() : std::vector<WoPSP::Point>{};
 		menu_.points = int(points_.size());
+		SaveState::MeasureRewind(menu_);
 		menu_.direct = directRewind_;
 		directRewind_ = false;
 		menu_.saveOnExit = std::string_view(wo_option("save_on_exit", "true")) == "true";

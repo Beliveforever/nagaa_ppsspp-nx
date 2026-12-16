@@ -583,6 +583,14 @@ int g_screenshotFailures;
 	}
 
 #ifdef WOPLAY_SWITCH_MODULE
+	void SetRewindLimit(int limit) {
+		rewindStates.SetLimit(limit);
+	}
+
+	void MeasureRewind(WoPspMenu &menu) {
+		rewindStates.Measure(menu);
+	}
+
 	void DiscardRewind() {
 		rewindStates.Clear();
 	}
