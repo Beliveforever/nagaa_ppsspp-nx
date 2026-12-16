@@ -30,7 +30,7 @@ add_library(psp_ui STATIC screen.vert.inc screen.frag.inc "${native}/tico_glass.
 set_source_files_properties("${rf}/woplay_effects.cpp" PROPERTIES COMPILE_DEFINITIONS WOPLAY_SINGLE_SCREEN)
 target_compile_definitions(psp_ui PRIVATE WOPLAY_VULKAN_PAUSE WOPLAY_PSP_MENU IMGUI_IMPL_VULKAN_NO_PROTOTYPES
     DISABLE_LOGGING TICO_FIXED_QUAD_MVP TICO_FRAME_SLOTS=3 TICO_SHADER_CACHE_DIR="sdmc:/WoPlay/system/ppsspp/cache/slang/")
-target_include_directories(psp_ui PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/.." "${CMAKE_CURRENT_BINARY_DIR}" "${imgui}" "${mesa}/include" "${rf}" "${tico}" "${tico}/../libretro" "${tico}/deps/SPIRV-Reflect")
+target_include_directories(psp_ui PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/.." "${CMAKE_CURRENT_BINARY_DIR}" "${imgui}" "${mesa}/include" "${rf}" "${tico}" "${tico}/../libretro" "${work}/woplay-mgba/gbastation" "${tico}/deps/SPIRV-Reflect")
 target_link_libraries(psp_ui PRIVATE gbs::core_ui woplay_native glslang glslang-default-resource-limits)
 # PPSSPP ships incompatible ImGui and glslang builds. Only expose the C ABI.
 foreach(lib psp_ui gbs_core_ui gbs_imgui gbs_emulation gbs_core_common webpdecoder lunasvg plutovg glslang glslang-default-resource-limits)

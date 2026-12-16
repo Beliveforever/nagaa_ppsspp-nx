@@ -41,6 +41,9 @@ CChunkFileReader::Error StateRingbuffer::Save() {
 			Compress(*result, *state, *base);
 			compressPending_ = false;
 		});
+#ifdef WOPLAY_SWITCH_MODULE
+		states_[n].preview = WoPSP::RequestPreview();
+#endif
 		states_[n].emuTime = CoreTiming::GetGlobalTimeUs() / 1000000.0;
 		baseMapping_[n] = baseGeneration_[base_];
 		next_ = (next_ + 1) % size_;
@@ -70,16 +73,29 @@ bool StateRingbuffer::BaseAlive(int generation) const {
 	return generation >= 0 && baseGeneration_[generation % ARRAY_SIZE(bases_)] == generation;
 }
 
-bool StateRingbuffer::StartRestore() {
+#ifdef WOPLAY_SWITCH_MODULE
+std::vector<WoPSP::Point> StateRingbuffer::Points() const {
+	std::vector<WoPSP::Point> points;
+	const double now = CoreTiming::GetGlobalTimeUs() / 1000000.0;
+	for (int offset = count_ - 1; offset >= 0; --offset) {
+		const auto &state = states_[(next_ - 1 - offset + size_) % size_];
+		if (state.preview && state.preview->ready && state.emuTime <= now)
+			points.push_back({offset, now - state.emuTime, state.preview});
+	}
+	return points;
+}
+#endif
+
+bool StateRingbuffer::StartRestore(int offset) {
 	// No valid states left.
-	if (Empty())
+	if (Empty() || offset >= count_)
 		return false;
 
 	// Restoring a state doesn't use it up: rewind, play on a bit, rewind again, and you're back at the
 	// same state. Rewinding again quickly steps further back instead (except from the oldest state).
 	const double now = time_now_d();
 	const double emuNow = CoreTiming::GetGlobalTimeUs() / 1000000.0;
-	const bool quick = newestRestored_ && now - lastRestoreTime_ < STEP_BACK_SECONDS;
+	const bool quick = offset < 0 && newestRestored_ && now - lastRestoreTime_ < STEP_BACK_SECONDS;
 	if (quick) {
 		if (count_ > 1) {
 			DropNewest();
@@ -89,7 +105,7 @@ bool StateRingbuffer::StartRestore() {
 	}
 	retryingAfterFailure_ = false;
 
-	const int n = (next_ - 1 + size_) % size_;
+	const int n = (next_ - 1 - std::max(offset, 0) + size_) % size_;
 	restoreSlot_ = n;
 	restoreTime_ = now;
 	restoreActive_ = true;
@@ -120,11 +136,15 @@ CChunkFileReader::Error StateRingbuffer::FinishRestore(std::string *errorString,
 	if (restoreError_ != CChunkFileReader::ERROR_NONE) {
 		WARN_LOG(Log::SaveState, "Rewind: state %d can't be decoded", n);
 		std::vector<u8>().swap(restoreBuffer_);
-		DropNewest();
+		if (n == (next_ - 1 + size_) % size_)
+			DropNewest();
 		return restoreError_;
 	}
 
 	CChunkFileReader::Error error = LoadFromRam(restoreBuffer_, errorString);
+	// Browsing never consumes history. Cut off the future only after decoding.
+	while (count_ && (next_ - 1 + size_) % size_ != n)
+		DropNewest();
 	// A whole state: don't hold on to it between rewinds.
 	std::vector<u8>().swap(restoreBuffer_);
 	if (error != CChunkFileReader::ERROR_NONE) {
@@ -262,7 +282,7 @@ void StateRingbuffer::Clear() {
 	next_ = 0;
 	count_ = 0;
 	for (auto &b : bases_) {
-		b.clear();
+		StateBuffer().swap(b);
 	}
 	for (int &g : baseGeneration_) {
 		g = -1;
@@ -272,8 +292,9 @@ void StateRingbuffer::Clear() {
 	baseMapping_.resize(size_);
 	for (auto &s : states_) {
 		s.clear();
+		StateBuffer().swap(s.stateBuffer);
 	}
-	buffer_.clear();
+	StateBuffer().swap(buffer_);
 	std::vector<u8>().swap(restoreBuffer_);
 	base_ = -1;
 	baseUsage_ = 0;

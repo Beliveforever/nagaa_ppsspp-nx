@@ -46,6 +46,7 @@
 #include "native_game.h"
 #include "gbastation/switch/PauseBridge.h"
 #include "tico_glass.h"
+#include "gbastation/switch/StateSlots.h"
 #include "Core/MemMap.h"
 
 namespace {
@@ -124,9 +125,10 @@ private:
 
 class WoPlayPauseScreen final : public Screen, public SettingsPageHost {
 public:
-	WoPlayPauseScreen(const Path &game, bool bootPending)
+	WoPlayPauseScreen(const Path &game, bool bootPending, bool rewind)
 		: gamePath_(game), title_(wo_title() && *wo_title() ? wo_title() : game.GetFilename()),
 		prefix_(SaveState::GetGamePrefix(g_paramSFO)), bootPending_(bootPending), opened_(time_now_d()) {
+		directRewind_ = rewind;
 		ReadSystemPageState(&systemState_);
 		g_OSD.CancelById("woplay_menu");
 		wo_game_frame(0);
@@ -156,6 +158,7 @@ public:
 	}
 
 	void update() override {
+		if (waitingForState_ && !SaveState::IsBusy()) OpenShared();
 		if (shared_)
 			UpdateShared();
 		if (operation_ && operation_->load() != 0) {
@@ -227,10 +230,13 @@ private:
 	bool shared_ = false, fallback_ = false, exiting_ = false;
 	bool confirmingLoad_ = false;
 	std::shared_ptr<std::atomic<int>> operation_;
-	std::vector<std::string> previews_, cheatNames_;
-	std::vector<const char *> paths_;
+	std::vector<std::string> cheatNames_;
 	std::vector<WoMenuItem> cheats_;
-	int manual_ = 0;
+	std::unique_ptr<WoPSP::StateSlots> slots_;
+	std::vector<WoPSP::Point> points_;
+	WoPspMenu menu_{};
+	bool directRewind_ = false, waitingForState_ = false;
+	std::string binding_;
 	void Activate(int index);
 	void Move(int delta);
 	void Confirm(std::string label, std::function<void()> action);
@@ -299,26 +305,28 @@ ImFont *LoadMenuFont(const Path &path, float size) {
 
 void WoPlayPauseScreen::OpenShared() {
 	if (fallback_) return;
+	// Let a quick save finish before handing a stable directory snapshot to the menu worker.
+	waitingForState_ = PSP_IsInited() && SaveState::IsBusy();
+	if (waitingForState_) return;
 	WoPauseFrame frame{};
 	frame.hasMultiplayer = 1;
 	frame.hardcore = bootPending_ || Achievements::HardcoreModeActive() || !NetworkAllowSaveState();
 	if (!frame.hardcore && PSP_IsInited()) {
-		manual_ = std::clamp(g_Config.iSaveStateSlotCount, 1, 30);
-		frame.manualSlots = manual_;
-		frame.autoSlot = manual_ + 1;
-		previews_.resize(manual_ + 1);
-		paths_.resize(previews_.size());
-		for (int i = 0; i <= manual_; ++i) {
-			const bool automatic = i == manual_;
-			const auto prefix = automatic ? prefix_ + "_auto" : prefix_;
-			const int slot = automatic ? 0 : i;
-			const auto path = SaveState::GenerateSaveSlotPath(prefix, slot, SaveState::SCREENSHOT_EXTENSION);
-			previews_[i] = path.ToString();
-			paths_[i] = File::Exists(path) ? previews_[i].c_str() : nullptr;
-			if (automatic ? File::Exists(SaveState::GenerateSaveSlotPath(prefix, 0, "ppst")) : SaveState::HasSaveInSlot(prefix, slot))
-				frame.occupied |= 1u << i;
-		}
-		frame.statePreviewPaths = paths_.data();
+		slots_ = std::make_unique<WoPSP::StateSlots>(prefix_);
+		slots_->Connect(menu_);
+		points_ = g_Config.iRewindSnapshotInterval > 0 ? SaveState::RewindPoints() : std::vector<WoPSP::Point>{};
+		menu_.points = int(points_.size());
+		menu_.direct = directRewind_;
+		directRewind_ = false;
+		menu_.saveOnExit = std::string_view(wo_option("save_on_exit", "true")) == "true";
+		binding_ = wo_option("psp.key.rewind", "None");
+		menu_.binding = binding_.c_str();
+		menu_.history = &points_;
+		menu_.age = [](void *context, int i) { return (*static_cast<std::vector<WoPSP::Point> *>(context))[i].seconds; };
+		menu_.preview = [](void *context, int i) -> const unsigned char * {
+			return (*static_cast<std::vector<WoPSP::Point> *>(context))[i].image->pixels.data();
+		};
+		frame.pspMenu = &menu_;
 		frame.hasCheats = true;
 		const auto codes = CWCheatEngine(g_paramSFO.GetDiscID()).FileInfo();
 		cheats_.clear();
@@ -366,22 +374,22 @@ void WoPlayPauseScreen::ApplyChanges() {
 }
 
 void WoPlayPauseScreen::StateAction(int index, bool save, bool exit) {
-	if (index < 1 || index > manual_ + 1 || bootPending_ || Achievements::HardcoreModeActive() || !NetworkAllowSaveState()) {
+	const int group = index / WoPspMenu::stride;
+	const int slot = index % WoPspMenu::stride - 1;
+	if (!slots_ || slot < 0 || slot >= slots_->Size(group) || bootPending_ || Achievements::HardcoreModeActive() || !NetworkAllowSaveState()) {
 		OpenShared();
 		return;
 	}
-	const bool automatic = index == manual_ + 1;
-	const auto prefix = automatic ? prefix_ + "_auto" : prefix_;
-	const int slot = automatic ? 0 : index - 1;
-	if (!automatic)
-		g_Config.iCurrentStateSlot = slot;
+	const auto prefix = slots_->Prefix(group);
+	const std::string kind = group == WoPSP::Manual ? "手动存档" : group == WoPSP::Auto ? "自动存档" : "循环存档";
 	exiting_ = exit;
 	operation_ = std::make_shared<std::atomic<int>>(0);
-	auto done = [result = operation_, exit, automatic, save, index](SaveState::Status status, std::string_view message, std::string_view metadata) {
+	auto done = [result = operation_, exit, kind, save, slot, prefix, base = prefix_](SaveState::Status status, std::string_view message, std::string_view metadata) {
 		const bool ok = status != SaveState::Status::FAILURE;
+		if (ok && save)
+			WoPSP::StateSlots::Saved(base, prefix, slot);
 		if (status == SaveState::Status::SUCCESS && !exit) {
-			const std::string label = automatic ? "已读取自动存档" :
-				std::string(save ? "已保存到档位 " : "已读取档位 ") + std::to_string(index);
+			const auto label = std::string(save ? "已保存" : "已读取") + kind + " " + std::to_string(slot + 1);
 			g_OSD.Show(OSDType::MESSAGE_SUCCESS, label, 2.2f, "savestateaction");
 		} else if (!ok) {
 			g_OSD.Show(OSDType::MESSAGE_ERROR, save ? "保存存档失败" : "读取存档失败", message, 5.f, "savestateaction");
@@ -415,11 +423,22 @@ void WoPlayPauseScreen::UpdateShared() {
 	switch (action) {
 	case WoResume: finish_ = true; break;
 	case WoExit:
-		if (manual_ && !bootPending_ && NetworkAllowSaveState() && !Achievements::HardcoreModeActive() &&
+		if (slots_ && !bootPending_ && NetworkAllowSaveState() && !Achievements::HardcoreModeActive() &&
 			std::string_view(wo_option("save_on_exit", "true")) == "true")
-			StateAction(manual_ + 1, true, true);
+			StateAction(WoPspMenu::stride + slots_->Pick(WoPSP::Auto, true) + 1, true, true);
 		else
 			System_ExitApp();
+		break;
+	case WoRewind:
+		if (index < 0 || index >= int(points_.size()) || bootPending_ || !NetworkAllowSaveState() || Achievements::HardcoreModeActive()) {
+			finish_ = true;
+			break;
+		}
+		operation_ = std::make_shared<std::atomic<int>>(0);
+		if (!SaveState::RewindTo(points_[index].offset, [done = operation_](SaveState::Status status, std::string_view message, std::string_view metadata) {
+			ShowMessageAfterSaveStateAction(status, message, metadata);
+			*done = status == SaveState::Status::FAILURE ? -1 : 1;
+		})) *operation_ = -1;
 		break;
 	case WoSave:
 		StateAction(index, true, false);
@@ -427,7 +446,8 @@ void WoPlayPauseScreen::UpdateShared() {
 	case WoLoad:
 		if (g_Config.bConfirmLoadState) {
 			confirmingLoad_ = true;
-			const auto slot = index == manual_ + 1 ? "自动存档" : "档位 " + std::to_string(index);
+			const int group = index / WoPspMenu::stride;
+			const auto slot = std::string(group == WoPSP::Auto ? "自动存档 " : group == WoPSP::Cycle ? "循环存档 " : "手动存档 ") + std::to_string(index % WoPspMenu::stride);
 			screenManager()->push(CreateWoPlayPrompt("读取存档", "读取" + slot + " 将替换当前进度。", [this, index] {
 				StateAction(index, false, false);
 			}));
@@ -590,7 +610,7 @@ ScreenRenderFlags WoPlayPauseScreen::render(ScreenRenderMode) {
 	if (!draw)
 		return ScreenRenderFlags::NONE;
 	screenManager()->getUIContext()->Flush();
-	if (shared_ || operation_ || exiting_ || confirmingLoad_)
+	if (shared_ || waitingForState_ || operation_ || exiting_ || confirmingLoad_)
 		return ScreenRenderFlags::NONE;
 	if (!context_)
 		Initialize(draw);
@@ -683,7 +703,7 @@ void WoPlayPauseScreen::Activate(int index) {
 }
 
 bool WoPlayPauseScreen::key(const KeyInput &key) {
-	if (shared_ || operation_ || exiting_ || confirmingLoad_) return true;
+	if (shared_ || waitingForState_ || operation_ || exiting_ || confirmingLoad_) return true;
 	if (!(key.flags & KeyInputFlags::DOWN))
 		return true;
 	if (bindButton_) {
@@ -720,7 +740,7 @@ bool WoPlayPauseScreen::key(const KeyInput &key) {
 }
 
 bool WoPlayPauseScreen::touch(const TouchInput &touch) {
-	if (shared_ || operation_ || exiting_ || confirmingLoad_) return true;
+	if (shared_ || waitingForState_ || operation_ || exiting_ || confirmingLoad_) return true;
 	if (touch.flags & (TouchInputFlags::CANCEL | TouchInputFlags::RELEASE_ALL)) {
 		touchIndex_ = touchId_ = -1;
 		return true;
@@ -752,7 +772,7 @@ bool WoPlayPauseScreen::touch(const TouchInput &touch) {
 }
 
 void WoPlayPauseScreen::axis(const AxisInput &axis) {
-	if (shared_ || operation_ || exiting_ || confirmingLoad_) return;
+	if (shared_ || waitingForState_ || operation_ || exiting_ || confirmingLoad_) return;
 	if (bindButton_ && std::abs(axis.value) > 0.85f) {
 		KeyMap::SetInputMapping(bindButton_, KeyMap::MultiInputMapping(InputMapping(axis.deviceId, axis.axisId, axis.value > 0 ? 1 : -1)), true);
 		KeyMap::UpdateNativeMenuKeys();
@@ -1301,6 +1321,6 @@ Screen *CreateWoPlayPrompt(const std::string &title, const std::string &detail, 
 	return new WoPlayPrompt(title, detail, std::move(confirm));
 }
 
-Screen *CreateWoPlayPauseScreen(const Path &gamePath, bool bootPending) {
-	return new WoPlayPauseScreen(gamePath, bootPending);
+Screen *CreateWoPlayPauseScreen(const Path &gamePath, bool bootPending, bool rewind) {
+	return new WoPlayPauseScreen(gamePath, bootPending, rewind);
 }

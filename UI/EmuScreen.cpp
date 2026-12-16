@@ -88,6 +88,7 @@ using namespace std::placeholders;
 #ifdef WOPLAY_SWITCH_MODULE
 #include "UI/WoPlayPauseScreen.h"
 #include "gbastation/switch/PauseBridge.h"
+#include "gbastation/switch/StateSlots.h"
 #include "native_game.h"
 #endif
 #include "UI/LoadStateConfirmScreen.h"
@@ -528,11 +529,12 @@ void EmuScreen::bootComplete() {
 	} else if (!Achievements::HardcoreModeActive() && !bootIsReset_) {
 		// Don't auto-load savestates in hardcore mode.
 #ifdef WOPLAY_SWITCH_MODULE
-		const std::string prefix = SaveState::GetGamePrefix(g_paramSFO) + "_auto";
-		if (std::string_view(wo_option("resume_on_launch", "never")) == "always" &&
-			File::Exists(SaveState::GenerateSaveSlotPath(prefix, 0, "ppst")) && NetworkAllowSaveState()) {
+		const bool resume = std::string_view(wo_option("resume_on_launch", "never")) == "always" && NetworkAllowSaveState();
+		const auto base = SaveState::GetGamePrefix(g_paramSFO);
+		const int automatic = resume ? WoPSP::StateSlots(base).Pick(WoPSP::Auto, false) : -1;
+		if (automatic >= 0) {
 			stateLoadStarted = true;
-			SaveState::LoadSlot(prefix, 0, [this](SaveState::Status status, std::string_view message, std::string_view metadata) {
+			SaveState::LoadSlot(base + "_auto", automatic, [this](SaveState::Status status, std::string_view message, std::string_view metadata) {
 				SetAutomationReady();
 				if (status == SaveState::Status::SUCCESS)
 					g_OSD.Show(OSDType::MESSAGE_SUCCESS, "已读取自动存档", 2.2f, "savestateaction");
@@ -1118,11 +1120,19 @@ void EmuScreen::ProcessVKey(VirtKey virtKey, bool down) {
 	case VIRTKEY_REWIND:
 		if (down) {
 			if (!Achievements::WarnUserIfHardcoreModeActive(false) && !NetworkWarnUserIfOnlineAndCantSavestate() && !bootPending_) {
+#ifdef WOPLAY_SWITCH_MODULE
+				if (!SaveState::RewindPoints().empty() && !SaveState::IsBusy()) {
+					screenManager()->push(CreateWoPlayPauseScreen(gamePath_, false, true));
+				} else {
+					g_OSD.Show(OSDType::MESSAGE_WARNING, SaveState::IsBusy() ? "正在处理存档，请稍候" : "还没有可用的倒带记录", 2.0, "norewind");
+				}
+#else
 				if (SaveState::CanRewind()) {
 					SaveState::Rewind(&ShowMessageAfterSaveStateAction);
 				} else {
 					g_OSD.Show(OSDType::MESSAGE_WARNING, sc->T("norewind", "No rewind save states available"), 2.0, "norewind");
 				}
+#endif
 			}
 		}
 		break;
@@ -1227,6 +1237,36 @@ void EmuScreen::ProcessVKey(VirtKey virtKey, bool down) {
 		break;
 #endif
 
+#ifdef WOPLAY_SWITCH_MODULE
+	case VIRTKEY_SAVE_STATE:
+	case VIRTKEY_LOAD_STATE:
+		if (down && !bootPending_ && !Achievements::WarnUserIfHardcoreModeActive(false) && !NetworkWarnUserIfOnlineAndCantSavestate()) {
+			const bool save = virtKey == VIRTKEY_SAVE_STATE;
+			if (SaveState::IsBusy()) {
+				g_OSD.Show(OSDType::MESSAGE_WARNING, "正在处理存档，请稍候", 1.5f, "savestateaction");
+				break;
+			}
+			const auto base = SaveState::GetGamePrefix(g_paramSFO);
+			const auto prefix = base + "_cycle";
+			const int slot = WoPSP::StateSlots(base).Pick(WoPSP::Cycle, save);
+			if (save) {
+				SaveState::SaveSlot(prefix, slot, [base, prefix, slot](SaveState::Status status, std::string_view text, std::string_view metadata) {
+					if (status != SaveState::Status::FAILURE)
+						WoPSP::StateSlots::Saved(base, prefix, slot);
+					ShowMessageAfterSaveStateAction(status, text, metadata);
+				});
+			} else if (slot < 0) {
+				g_OSD.Show(OSDType::MESSAGE_WARNING, "没有循环存档", 2.f, "savestateaction");
+			} else if (g_Config.bConfirmLoadState) {
+				screenManager()->push(CreateWoPlayPrompt("读取存档", "读取循环存档 " + std::to_string(slot + 1) + " 将替换当前进度。", [prefix, slot] {
+					SaveState::LoadSlot(prefix, slot, &ShowMessageAfterSaveStateAction);
+				}));
+			} else {
+				SaveState::LoadSlot(prefix, slot, &ShowMessageAfterSaveStateAction);
+			}
+		}
+		break;
+#else
 	case VIRTKEY_SAVE_STATE:
 		if (down) {
 			if (!Achievements::WarnUserIfHardcoreModeActive(true) && !NetworkWarnUserIfOnlineAndCantSavestate() && !bootPending_) {
@@ -1240,23 +1280,18 @@ void EmuScreen::ProcessVKey(VirtKey virtKey, bool down) {
 				if (g_Config.bConfirmLoadState) {
 					std::string prefix = SaveState::GetGamePrefix(g_paramSFO);
 					int slot = g_Config.iCurrentStateSlot;
-#ifdef WOPLAY_SWITCH_MODULE
-					screenManager()->push(CreateWoPlayPrompt("读取存档", "读取档位 " + std::to_string(slot + 1) + " 将替换当前进度。", [prefix, slot] {
-						SaveState::LoadSlot(prefix, slot, &ShowMessageAfterSaveStateAction);
-					}));
-#else
 					screenManager()->push(new LoadStateConfirmScreen(prefix, slot, [prefix, slot](bool result) {
 						if (result) {
 							SaveState::LoadSlot(prefix, slot, &ShowMessageAfterSaveStateAction);
 						}
 					}));
-#endif
 				} else {
 					SaveState::LoadSlot(SaveState::GetGamePrefix(g_paramSFO), g_Config.iCurrentStateSlot, &ShowMessageAfterSaveStateAction);
 				}
 			}
 		}
 		break;
+#endif
 	case VIRTKEY_PREVIOUS_SLOT:
 		if (down) {
 			if (!Achievements::WarnUserIfHardcoreModeActive(true) && !NetworkWarnUserIfOnlineAndCantSavestate()) {

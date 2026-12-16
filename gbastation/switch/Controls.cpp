@@ -9,6 +9,7 @@
 #include <string_view>
 #include "Core/HLE/sceCtrl.h"
 #include "Core/Config.h"
+#include "Core/SaveState.h"
 #include "Core/KeyMap.h"
 #include "gbastation/switch/PauseBridge.h"
 #include "native_game.h"
@@ -101,6 +102,8 @@ void ApplyBindings() {
 	Bind(VIRTKEY_REWIND, rewind);
 	// Off by default. Avoid periodic PSP snapshots until the player assigns rewind.
 	g_Config.iRewindSnapshotInterval = rewind.empty() || rewind == "None" ? 0 : 2;
+	if (!g_Config.iRewindSnapshotInterval && SaveState::CanRewind())
+		SaveState::DiscardRewind();
 	KeyMap::UpdateNativeMenuKeys();
 }
 

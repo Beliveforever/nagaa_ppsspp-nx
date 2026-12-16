@@ -582,6 +582,21 @@ int g_screenshotFailures;
 		return Enqueue(Operation(OperationType::Rewind, Path(), -1, callback));
 	}
 
+#ifdef WOPLAY_SWITCH_MODULE
+	void DiscardRewind() {
+		rewindStates.Clear();
+	}
+
+	std::vector<WoPSP::Point> RewindPoints() {
+		return rewindStates.Points();
+	}
+
+	bool RewindTo(int offset, Callback callback) {
+		rewindStates.NotifyState();
+		return Enqueue(Operation(OperationType::Rewind, Path(), offset, callback));
+	}
+#endif
+
 	bool CanRewind() {
 		return !rewindStates.Empty();
 	}
@@ -784,7 +799,7 @@ int g_screenshotFailures;
 		Path fn = GenerateSaveSlotPath(gamePrefix, slot, STATE_EXTENSION);
 		// A save that hasn't been written yet will be by the time the load reads the file.
 #ifdef WOPLAY_SWITCH_MODULE
-		if (!File::Exists(fn) && !IsSavePending(fn) && slot >= 0) {
+		if (!File::Exists(fn) && !IsSavePending(fn) && slot >= 0 && gamePrefix == GetGamePrefix(g_paramSFO)) {
 			const char *legacy = wo_legacy_state(slot);
 			if (*legacy) fn = Path(legacy);
 		}
@@ -960,7 +975,7 @@ int g_screenshotFailures;
 
 	bool HasSaveInSlot(std::string_view gamePrefix, int slot) {
 #ifdef WOPLAY_SWITCH_MODULE
-		if (slot >= 0 && *wo_legacy_state(slot)) return true;
+		if (slot >= 0 && gamePrefix == GetGamePrefix(g_paramSFO) && *wo_legacy_state(slot)) return true;
 #endif
 		return SaveStateFileExists(gamePrefix, slot, STATE_EXTENSION);
 	}
@@ -1512,7 +1527,9 @@ int g_screenshotFailures;
 			message = op.slot != LOAD_UNDO_SLOT ? sc->T("Loaded State") : sc->T("State load undone");
 			status = TriggerLoadWarnings(message);
 			metadata = SaveState::GetSaveFileDateAsString(op.path.GetFilename());
-
+#ifdef WOPLAY_SWITCH_MODULE
+			rewindStates.Clear();
+#endif
 			hasLoadedState = true;
 			ClearExceptionAfterLoad();
 
@@ -1545,7 +1562,7 @@ int g_screenshotFailures;
 		if (!op.started) {
 			INFO_LOG(Log::SaveState, "Rewinding to recent savestate snapshot");
 			op.started = true;
-			if (rewindStates.StartRestore()) {
+			if (rewindStates.StartRestore(op.slot)) {
 				return false;
 			}
 			if (op.callback) {
@@ -1640,7 +1657,12 @@ int g_screenshotFailures;
 
 	// NOTE: This can cause ending of the current renderpass, due to the readback needed for the screenshot.
 	void Process(bool takeRewindSnapshots) {
+#ifdef WOPLAY_SWITCH_MODULE
+		if (g_Config.iRewindSnapshotInterval > 0 && takeRewindSnapshots && !needsProcess &&
+			!IsVSHSession() && !Achievements::HardcoreModeActive() && NetworkAllowSaveState()) {
+#else
 		if (takeRewindSnapshots && !IsVSHSession()) {
+#endif
 			rewindStates.Process();
 		}
 		RunCompletions(true);

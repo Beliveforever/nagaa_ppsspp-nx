@@ -16,6 +16,9 @@
 // https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
 
 #pragma once
+#ifdef WOPLAY_SWITCH_MODULE
+#include "gbastation/switch/RewindPreview.h"
+#endif
 
 #include <functional>
 #include <string>
@@ -139,6 +142,11 @@ namespace SaveState {
 
 	// Returns true if there are rewind snapshots available.
 	bool CanRewind();
+#ifdef WOPLAY_SWITCH_MODULE
+	void DiscardRewind();
+	std::vector<WoPSP::Point> RewindPoints();
+	bool RewindTo(int offset, Callback callback);
+#endif
 
 	// Returns true while a save, load or rewind is queued or still in progress (rewind snapshots
 	// don't count). Saves are done once the file is written.

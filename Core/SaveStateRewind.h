@@ -1,6 +1,9 @@
 #pragma once
 
 #include <atomic>
+#ifdef WOPLAY_SWITCH_MODULE
+#include "gbastation/switch/RewindPreview.h"
+#endif
 #include "Common/Serialize/Serializer.h"
 #include "Common/CommonTypes.h"
 #include "Common/TimeUtil.h"
@@ -26,7 +29,10 @@ public:
 	CChunkFileReader::Error Save();
 	// A rewind in two halves: StartRestore picks the state and has the worker decode it (false if
 	// there's nothing to rewind to), and once RestoreDecoded, FinishRestore applies it.
-	bool StartRestore();
+	bool StartRestore(int offset = -1);
+#ifdef WOPLAY_SWITCH_MODULE
+	std::vector<WoPSP::Point> Points() const;
+#endif
 	bool RestoreDecoded() const { return restoreDecoded_; }
 	CChunkFileReader::Error FinishRestore(std::string *errorString, std::string *metadata);
 	// Both halves, waiting for the worker in between.
@@ -64,11 +70,20 @@ private:
 
 	struct RewindState {
 		StateBuffer stateBuffer;
+#ifdef WOPLAY_SWITCH_MODULE
+		std::shared_ptr<WoPSP::Preview> preview;
+#endif
 		// CoreTiming's clock when the state was taken, in seconds.
 		double emuTime = 0.0;
 
 		bool empty() const { return stateBuffer.empty(); }
-		void clear() { stateBuffer.clear(); emuTime = 0.0; }
+		void clear() {
+			stateBuffer.clear();
+			emuTime = 0.0;
+#ifdef WOPLAY_SWITCH_MODULE
+			preview.reset();
+#endif
+		}
 	};
 
 	// The slot the next save goes in, and how many slots before it hold states we can restore.
