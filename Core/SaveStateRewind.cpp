@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <zstd.h>
 
 #include "Common/Thread/ThreadUtil.h"
