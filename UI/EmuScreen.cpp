@@ -1252,12 +1252,10 @@ void EmuScreen::ProcessVKey(VirtKey virtKey, bool down) {
 			const auto base = SaveState::GetGamePrefix(g_paramSFO);
 			const auto prefix = base + "_cycle";
 			const int slot = WoPSP::StateSlots(base).Pick(WoPSP::Cycle, save);
-			if (save) {
-				SaveState::SaveSlot(prefix, slot, [base, prefix, slot](SaveState::Status status, std::string_view text, std::string_view metadata) {
-					if (status != SaveState::Status::FAILURE)
-						WoPSP::StateSlots::Saved(base, prefix, slot);
-					ShowMessageAfterSaveStateAction(status, text, metadata);
-				});
+			if (save && slot < 0) {
+				g_OSD.Show(OSDType::MESSAGE_ERROR, "保存存档失败", 2.f, "savestateaction");
+			} else if (save) {
+				SaveState::SaveSlot(prefix, slot, &ShowMessageAfterSaveStateAction);
 			} else if (slot < 0) {
 				g_OSD.Show(OSDType::MESSAGE_WARNING, "没有循环存档", 2.f, "savestateaction");
 			} else if (g_Config.bConfirmLoadState) {

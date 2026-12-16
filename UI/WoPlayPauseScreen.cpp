@@ -386,10 +386,8 @@ void WoPlayPauseScreen::StateAction(int index, bool save, bool exit) {
 	const std::string kind = group == WoPSP::Manual ? "手动存档" : group == WoPSP::Auto ? "自动存档" : "循环存档";
 	exiting_ = exit;
 	operation_ = std::make_shared<std::atomic<int>>(0);
-	auto done = [result = operation_, exit, kind, save, slot, prefix, base = prefix_](SaveState::Status status, std::string_view message, std::string_view metadata) {
+	auto done = [result = operation_, exit, kind, save, slot](SaveState::Status status, std::string_view message, std::string_view metadata) {
 		const bool ok = status != SaveState::Status::FAILURE;
-		if (ok && save)
-			WoPSP::StateSlots::Saved(base, prefix, slot);
 		if (status == SaveState::Status::SUCCESS && !exit) {
 			const auto label = std::string(save ? "已保存" : "已读取") + kind + " " + std::to_string(slot + 1);
 			g_OSD.Show(OSDType::MESSAGE_SUCCESS, label, 2.2f, "savestateaction");

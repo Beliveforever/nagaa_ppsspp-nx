@@ -43,6 +43,7 @@
 #include "Core/SaveState.h"
 #ifdef WOPLAY_SWITCH_MODULE
 #include "native_game.h"
+#include "gbastation/switch/StateSlots.h"
 #endif
 #include "Core/Config.h"
 #include "Core/Core.h"
@@ -133,8 +134,37 @@ struct PendingRead {
 	std::string savedBy;
 };
 
+#ifdef WOPLAY_SWITCH_MODULE
+// Encoding the JPEG and writing the PPST finish independently. Only the
+// matching successful save may make its thumbnail visible.
+struct SlotPreview {
+	Path state, image, temp;
+	bool captured = false, committed = false;
+	~SlotPreview() {
+		if (File::Exists(temp)) File::Delete(temp, true);
+	}
+};
+static std::mutex previewMutex;
+static std::map<std::string, std::weak_ptr<SlotPreview>> previews;
+
+static void CompletePreview(const std::shared_ptr<SlotPreview> &preview, bool image) {
+	std::lock_guard<std::mutex> guard(previewMutex);
+	const auto it = previews.find(preview->image.ToString());
+	if (it == previews.end() || it->second.lock() != preview) return;
+	(image ? preview->captured : preview->committed) = true;
+	if (preview->captured && preview->committed) {
+		if (File::Exists(preview->state) && !File::Rename(preview->temp, preview->image))
+			WARN_LOG(Log::SaveState, "Could not publish savestate thumbnail");
+		previews.erase(it);
+	}
+}
+#endif
+
 // A save from when it's asked for until its file is written.
 struct SaveRecord {
+#ifdef WOPLAY_SWITCH_MODULE
+	std::shared_ptr<SlotPreview> preview;
+#endif
 	Path path;
 	// How many loads had been applied when its snapshot was taken, or -1 before that.
 	int loadCount = -1;
@@ -160,6 +190,9 @@ struct Operation {
 	std::shared_ptr<PendingRead> read;
 	// For a save. Its fields are under mutex.
 	std::shared_ptr<SaveRecord> save;
+#ifdef WOPLAY_SWITCH_MODULE
+	std::shared_ptr<SlotPreview> preview;
+#endif
 };
 
 // Front to back, each operation's emu thread part runs in turn. A load or rewind that's still
@@ -532,6 +565,9 @@ int g_screenshotFailures;
 			Operation &queued = g_pendingOperations.back();
 			queued.save = std::make_shared<SaveRecord>();
 			queued.save->path = op.path;
+#ifdef WOPLAY_SWITCH_MODULE
+			queued.save->preview = op.preview;
+#endif
 			g_pendingSaves.push_back(queued.save);
 		}
 
@@ -801,7 +837,7 @@ int g_screenshotFailures;
 		}
 	}
 
-	static void ScheduleSaveScreenshot(const Path &path, bool retry = false) {
+	static void ScheduleSaveScreenshot(const Path &path, bool retry = false, std::function<void()> captured = {}) {
 		std::lock_guard<std::mutex> guard(mutex);
 		if (!retry) {
 			g_screenshotFailures = 0;
@@ -816,18 +852,19 @@ int g_screenshotFailures;
 #else
 		constexpr auto source = ScreenshotType::Display;
 #endif
-		ScheduleScreenshot(path, ScreenshotFormat::JPG, source, maxResMultiplier, [path](ScreenshotResult result) {
+		ScheduleScreenshot(path, ScreenshotFormat::JPG, source, maxResMultiplier, [path, captured](ScreenshotResult result) {
 			switch (result) {
 			case ScreenshotResult::ScreenshotNotPossible:
 				// Try again soon, for a short while.
 				WARN_LOG(Log::SaveState, "Failed to take a screenshot for the savestate! (%s) The savestate will lack an icon.", path.c_str());
 				if (coreState != CORE_STEPPING_CPU && g_screenshotFailures++ < SCREENSHOT_FAILURE_RETRIES) {
 					// Requeue for next frame (if we were stepping, no point, will just spam errors quickly).
-					ScheduleSaveScreenshot(path, true);
+					ScheduleSaveScreenshot(path, true, captured);
 				}
 				break;
 			case ScreenshotResult::FailedToWriteFile:
 			case ScreenshotResult::Success:
+				if (result == ScreenshotResult::Success && captured) captured();
 				g_screenshotFailures = 0;
 				break;
 			}
@@ -909,6 +946,23 @@ int g_screenshotFailures;
 				return;
 			}
 			Path shot = GenerateSaveSlotPath(gamePrefix, slot, SCREENSHOT_EXTENSION);
+#ifdef WOPLAY_SWITCH_MODULE
+			static std::atomic<unsigned> serial{0};
+			Operation op(OperationType::Save, fn, slot, callback);
+			op.slotGamePrefix = gamePrefix;
+			auto preview = std::make_shared<SlotPreview>();
+			preview->state = fn;
+			preview->image = shot;
+			preview->temp = shot.WithExtraExtension(".capture-" + std::to_string(++serial));
+			op.preview = preview;
+			if (QueueSave(op)) {
+				{
+					std::lock_guard<std::mutex> guard(previewMutex);
+					previews[shot.ToString()] = preview;
+				}
+				ScheduleSaveScreenshot(preview->temp, false, [preview]() { CompletePreview(preview, true); });
+			}
+#else
 			// Let's also create a screenshot.
 			if (g_Config.bEnableStateUndo) {
 				Path shotUndo = GenerateSaveSlotPath(gamePrefix, slot, UNDO_SCREENSHOT_EXTENSION);
@@ -920,6 +974,7 @@ int g_screenshotFailures;
 			Operation op(OperationType::Save, fn, slot, callback);
 			op.slotGamePrefix = gamePrefix;
 			QueueSave(op);
+#endif
 		} else {
 			if (callback) {
 				auto sy = GetI18NCategory(I18NCat::SYSTEM);
@@ -1325,6 +1380,9 @@ int g_screenshotFailures;
 		// For a slot save: whether the old state was kept as the slot's undo, and where.
 		bool keepUndo = false;
 		Path undoPath;
+#ifdef WOPLAY_SWITCH_MODULE
+		std::string base;
+#endif
 		Callback callback;
 		std::shared_ptr<SaveRecord> save;
 	};
@@ -1343,6 +1401,9 @@ int g_screenshotFailures;
 					g_Config.iStateUndoLastSaveSlot = job.slot;
 					g_Config.Save("Saving config for savestate last save undo");
 				}
+#ifdef WOPLAY_SWITCH_MODULE
+				if (job.save && job.save->preview) CompletePreview(job.save->preview, false);
+#endif
 				g_filesStale = true;
 			}
 		} else {
@@ -1381,6 +1442,9 @@ int g_screenshotFailures;
 		job.callback = op.callback;
 		job.save = op.save;
 		if (!op.slotGamePrefix.empty()) {
+#ifdef WOPLAY_SWITCH_MODULE
+			job.base = GetGamePrefix(g_paramSFO);
+#endif
 			job.keepUndo = g_Config.bEnableStateUndo;
 			job.undoPath = GenerateSaveSlotPath(op.slotGamePrefix, op.slot, UNDO_STATE_EXTENSION);
 		}
@@ -1405,9 +1469,25 @@ int g_screenshotFailures;
 
 		g_saveSnapshots++;
 		RunOnWorker([job, title, buffer, size]() {
+#ifdef WOPLAY_SWITCH_MODULE
+			if (!job.slotGamePrefix.empty() && !WoPSP::StateSlots::Prepare(job.base)) {
+				free(buffer);
+				g_saveSnapshots--;
+				PostCompletion([job](bool callbacks) { FinishSave(job, CChunkFileReader::ERROR_BAD_FILE, callbacks); });
+				return;
+			}
+#endif
 			CChunkFileReader::Error result = CChunkFileReader::SaveFile(job.writePath, title, PPSSPP_GIT_VERSION, buffer, size);
 			g_saveSnapshots--;
+#ifdef WOPLAY_SWITCH_MODULE
+			if (result != CChunkFileReader::ERROR_NONE && !job.slotGamePrefix.empty())
+				File::Delete(job.writePath, true);
+#endif
 			if (result == CChunkFileReader::ERROR_NONE && !job.slotGamePrefix.empty()) {
+#ifdef WOPLAY_SWITCH_MODULE
+				if (!WoPSP::StateSlots::Publish(job.base, job.slotGamePrefix, job.slot, job.keepUndo))
+					result = CChunkFileReader::ERROR_BAD_FILE;
+#else
 				if (job.keepUndo) {
 					DeleteIfExists(job.undoPath);
 					RenameIfExists(job.path, job.undoPath);
@@ -1418,6 +1498,7 @@ int g_screenshotFailures;
 					ERROR_LOG(Log::SaveState, "Failed to move '%s' into place", job.writePath.c_str());
 					result = CChunkFileReader::ERROR_BAD_FILE;
 				}
+#endif
 			}
 			PostCompletion([job, result](bool callCallbacks) {
 				FinishSave(job, result, callCallbacks);
@@ -1831,6 +1912,10 @@ int g_screenshotFailures;
 
 	void Shutdown() {
 #ifdef WOPLAY_SWITCH_MODULE
+		{
+			std::lock_guard<std::mutex> guard(previewMutex);
+			previews.clear();
+		}
 		ForgetRecentLoad();
 #endif
 		// A save that was asked for still gets written. Then the bookkeeping that follows a write

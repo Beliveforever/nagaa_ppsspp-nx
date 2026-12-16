@@ -28,7 +28,12 @@ struct Slot {
 class StateSlots {
 public:
 	explicit StateSlots(std::string prefix) : prefix_(std::move(prefix)), path_(GetSysDirectory(DIRECTORY_SAVESTATE) / (prefix_ + "_slots.ini")) {
-		ReadIndex(ini_, path_);
+		const auto recovery = Recover(prefix_, path_);
+		if (recovery == Recovery::Blocked)
+			return;
+		writable_ = recovery == Recovery::Clean;
+		if (writable_ ? !ReadIndex(ini_, path_) : !ini_.Load(path_.WithExtraExtension(".pending")))
+			return;
 		std::vector<File::FileInfo> files;
 		File::GetFilesInDir(GetSysDirectory(DIRECTORY_SAVESTATE), &files, nullptr, 0, prefix_ + "_");
 		std::map<std::string, time_t> disk;
@@ -84,7 +89,7 @@ public:
 	}
 
 	std::string Prefix(int group) const {
-		return prefix_ + (group == Auto ? "_auto" : group == Cycle ? "_cycle" : "");
+		return GroupPrefix(prefix_, group);
 	}
 
 	int Size(int group) const { return group >= 0 && group < 3 ? int(rows_[group].size()) : 0; }
@@ -104,19 +109,57 @@ public:
 		return best;
 	}
 
-	static void Saved(const std::string &base, const std::string &prefix, int i) {
+	// Called by the single savestate worker BEFORE opening the .ppst.tmp file.
+	// An interrupted transaction may still need that file to decide whether to roll back.
+	static bool Prepare(const std::string &base) {
+		return Recover(base, IndexPath(base)) == Recovery::Clean;
+	}
+
+	static bool Publish(const std::string &base, const std::string &prefix, int i, bool backup) {
+		const int group = prefix == base ? Manual : prefix == GroupPrefix(base, Auto) ? Auto : Cycle;
+		if (i < 0 || i >= WoPspMenu::stride - 1 || prefix != GroupPrefix(base, group))
+			return false;
+		const auto path = IndexPath(base);
+		const auto pending = path.WithExtraExtension(".pending");
+		const auto state = SaveState::GenerateSaveSlotPath(prefix, i, "ppst");
+		const auto temp = state.WithExtraExtension(".tmp");
+		const auto image = SaveState::GenerateSaveSlotPath(prefix, i, "jpg");
 		IniFile ini;
-		const auto path = GetSysDirectory(DIRECTORY_SAVESTATE) / (base + "_slots.ini");
-		ReadIndex(ini, path);
+		if (File::Exists(pending) || !File::Exists(temp)) return false;
+		if (!ReadIndex(ini, path)) {
+			File::Delete(temp, true);
+			return false;
+		}
 		const auto id = prefix + "_" + std::to_string(i);
 		auto *order = ini.GetOrCreateSection("order");
-		uint64_t last = 0, now = uint64_t(std::time(nullptr));
+		uint64_t last = 0, now = std::max<time_t>(0, std::time(nullptr));
 		order->Get("sequence", &last);
 		last = std::max(last + 1, now * 1000);
 		order->Set("sequence", last);
 		order->Set(id, last);
 		ini.GetOrCreateSection("time")->Set(id, now);
-		Commit(ini, path);
+		auto *txn = ini.GetOrCreateSection("transaction");
+		txn->Set("group", group);
+		txn->Set("slot", i);
+		txn->Set("backup", backup);
+
+		// Prepare the complete new index before moving either live file. Only
+		// renaming the finished PPST into place commits the transaction.
+		const auto draft = path.WithExtraExtension(".tmp");
+		if (!ini.Save(draft) || !File::Rename(draft, pending)) {
+			File::Delete(draft, true);
+			File::Delete(temp, true);
+			return false;
+		}
+		if (!Stage(state) || !Stage(image) || !File::Rename(temp, state)) {
+			if (Recover(base, path) != Recovery::Clean)
+				woplay_core_log(4, "PSP", "Save rollback pending, retaining recovery files");
+			return false;
+		}
+		// The journal is also a readable index if finalization must be retried.
+		if (Recover(base, path) != Recovery::Clean)
+			woplay_core_log(3, "PSP", "Save committed, retaining pending index for recovery");
+		return true;
 	}
 
 	void Connect(WoPspMenu &menu) {
@@ -132,7 +175,7 @@ public:
 		};
 		menu.expand = [](void *ctx, int g) {
 			auto &s = *static_cast<StateSlots *>(ctx);
-			if (!s.Size(g) || s.Size(g) >= WoPspMenu::stride - 1) return;
+			if (!s.writable_ || !s.Size(g) || s.Size(g) >= WoPspMenu::stride - 1) return;
 			s.ini_.GetOrCreateSection("capacity")->Set(s.Prefix(g), s.Size(g)+1);
 			if (Commit(s.ini_, s.path_)) s.rows_[g].emplace_back();
 		};
@@ -145,7 +188,7 @@ public:
 		};
 		menu.erase = [](void *ctx, int g, int n) {
 			auto &s = *static_cast<StateSlots *>(ctx);
-			if (n < 1 || n > s.Size(g)) return;
+			if (!s.writable_ || n < 1 || n > s.Size(g)) return;
 			const auto prefix = s.Prefix(g);
 			const auto state = SaveState::GenerateSaveSlotPath(prefix, n-1, "ppst");
 			if (g == Manual && *wo_legacy_state(n-1)) {
@@ -163,9 +206,81 @@ public:
 		menu.context = this;
 	}
 private:
-	static void ReadIndex(IniFile &ini, const Path &file) {
-		if (File::Exists(file)) ini.Load(file);
-		else if (File::Exists(file.WithExtraExtension(".previous"))) ini.Load(file.WithExtraExtension(".previous"));
+	enum class Recovery { Clean, Committed, Blocked };
+
+	static Path IndexPath(const std::string &base) {
+		return GetSysDirectory(DIRECTORY_SAVESTATE) / (base + "_slots.ini");
+	}
+
+	static std::string GroupPrefix(const std::string &base, int group) {
+		return base + (group == Auto ? "_auto" : group == Cycle ? "_cycle" : "");
+	}
+
+	static bool ReadIndex(IniFile &ini, const Path &file) {
+		const auto old = file.WithExtraExtension(".previous");
+		if (File::Exists(file) && ini.Load(file) && (ini.HasSection("order") ||
+			ini.HasSection("capacity") || ini.HasSection("hiddenLegacy")))
+			return true;
+		if (File::Exists(old) && ini.Load(old)) return true;
+		return !File::Exists(file) && !File::Exists(old);
+	}
+
+	static bool Stage(const Path &file) {
+		const auto prior = file.WithExtraExtension(".rollback");
+		return !File::Exists(prior) && (!File::Exists(file) || File::Rename(file, prior));
+	}
+
+	static bool Restore(const Path &file) {
+		const auto prior = file.WithExtraExtension(".rollback");
+		return !File::Exists(prior) || (!File::Exists(file) && File::Rename(prior, file));
+	}
+
+	static bool Retire(const Path &file, const Path &undo, bool backup) {
+		const auto prior = file.WithExtraExtension(".rollback");
+		if (!File::Exists(prior)) return true;
+		if (!backup) return File::Delete(prior);
+		if (File::Exists(undo) && !File::Delete(undo)) return false;
+		return File::Rename(prior, undo);
+	}
+
+	static Recovery Recover(const std::string &base, const Path &path) {
+		const auto pending = path.WithExtraExtension(".pending");
+		if (!File::Exists(pending)) return Recovery::Clean;
+		IniFile ini;
+		if (!ini.Load(pending)) return Recovery::Blocked;
+		auto *txn = ini.GetOrCreateSection("transaction");
+		int group = -1, slot = -1;
+		bool backup = false;
+		if (!txn->Get("group", &group) || !txn->Get("slot", &slot) || !txn->Get("backup", &backup) ||
+			group < Manual || group > Cycle || slot < 0 || slot >= WoPspMenu::stride - 1)
+			return Recovery::Blocked;
+		const auto prefix = GroupPrefix(base, group);
+		const auto *order = ini.GetOrCreateSection("order");
+		uint64_t sequence = 0, slotOrder = 0;
+		if (!order->Get("sequence", &sequence) || !order->Get(prefix + "_" + std::to_string(slot), &slotOrder) ||
+			!sequence || slotOrder != sequence)
+			return Recovery::Blocked;
+		const auto state = SaveState::GenerateSaveSlotPath(prefix, slot, "ppst");
+		const auto temp = state.WithExtraExtension(".tmp");
+		const auto image = SaveState::GenerateSaveSlotPath(prefix, slot, "jpg");
+		if (File::Exists(temp)) {
+			// Never remove the temp file before the journal: a second failure
+			// must be distinguishable from a committed save on the next boot.
+			if (!Restore(state) || !Restore(image) || !File::Delete(pending))
+				return Recovery::Blocked;
+			File::Delete(temp, true);
+			return Recovery::Clean;
+		}
+		if (!File::Exists(state)) return Recovery::Blocked;
+		if (!Retire(state, SaveState::GenerateSaveSlotPath(prefix, slot, "undo.ppst"), backup) ||
+			!Retire(image, SaveState::GenerateSaveSlotPath(prefix, slot, "undo.jpg"), backup) ||
+			!Commit(ini, path))
+			return Recovery::Committed;
+		// Preserve an up-to-date mirror even on FAT volumes without mtimes.
+		const auto old = path.WithExtraExtension(".previous");
+		if ((File::Exists(old) && !File::Delete(old)) || !File::Rename(pending, old))
+			return Recovery::Committed;
+		return Recovery::Clean;
 	}
 
 	static bool Commit(IniFile &ini, const Path &file) {
@@ -187,6 +302,7 @@ private:
 		ini_.GetOrCreateSection("hiddenLegacy")->Get(std::to_string(slot), &hidden);
 		return hidden;
 	}
+	bool writable_ = false;
 	std::string prefix_;
 	Path path_;
 	IniFile ini_;
