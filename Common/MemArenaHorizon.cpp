@@ -24,7 +24,7 @@
 #include "Common/Log.h"
 #include "Common/MemArena.h"
 
-#if defined(__SWITCH2__)
+#if defined(__SWITCH2__) || defined(WOPLAY_EDEN_TEST)
 #include <cstdlib>
 #include <cstring>
 

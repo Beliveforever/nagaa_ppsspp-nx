@@ -136,23 +136,38 @@ static void LoadOverlayIni(const Path &dir, const std::string &dirName, std::vec
 	}
 }
 
-static void ScanOverlays(std::vector<OverlayInfo> *out) {
-	out->clear();
-	const Path root = GetSysDirectory(DIRECTORY_CUSTOM_OVERLAYS);
+static void ScanOverlayFolder(const Path &root, const std::string &prefix, int depth, std::vector<OverlayInfo> *out) {
 	std::vector<File::FileInfo> files;
 	File::GetFilesInDir(root, &files);
 
 	for (const auto &file : files) {
 		if (file.isDirectory) {
-			LoadOverlayIni(file.fullName, file.name, out);
+			LoadOverlayIni(file.fullName, prefix + file.name, out);
+			if (depth > 0 && !File::Exists(file.fullName / "overlay.ini"))
+				ScanOverlayFolder(file.fullName, prefix + file.name + "/", depth - 1, out);
 		} else if (endsWithNoCase(file.name, ".png")) {
 			OverlayInfo info;
-			info.id = file.name;
+			info.id = prefix + file.name;
 			info.name = file.name.substr(0, file.name.size() - 4);
 			info.imagePath = file.fullName;
 			out->push_back(info);
 		}
 	}
+
+}
+
+static void ScanOverlays(std::vector<OverlayInfo> *out) {
+	out->clear();
+	const Path root = GetSysDirectory(DIRECTORY_CUSTOM_OVERLAYS);
+	ScanOverlayFolder(root, "", 0, out);
+#ifdef WOPLAY_SWITCH_MODULE
+	const Path shared("sdmc:/WoPlay/overlays");
+	ScanOverlayFolder(shared, "woplay/", 0, out);
+	ScanOverlayFolder(shared / "psp", "woplay/psp/", 4, out);
+	ScanOverlayFolder(shared / "general", "woplay/general/", 4, out);
+	ScanOverlayFolder(shared / "bundles/psp", "woplay/bundles/psp/", 4, out);
+	ScanOverlayFolder(shared / "bundles/general", "woplay/bundles/general/", 4, out);
+#endif
 
 	std::sort(out->begin(), out->end(), [](const OverlayInfo &a, const OverlayInfo &b) {
 		return a.name < b.name;

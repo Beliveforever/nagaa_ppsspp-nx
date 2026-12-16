@@ -61,7 +61,28 @@ void AndroidLog(const LogMessage &message);
 #endif
 
 // TODO: Get rid of this wrapper, not much point.
+#ifdef WOPLAY_SWITCH_MODULE
+#include <switch/arm/counter.h>
+#include <atomic>
+
+// Limit debug and trace across all threads before timestamps and varargs.
+// An epoch and a quota share one atomic, avoiding a lock on every HLE call.
+static bool WoPlayDebugBudget() {
+	static std::atomic<uint64_t> budget{0};
+	const uint64_t epoch = (armGetSystemTick() / armGetSystemTickFreq()) << 8;
+	uint64_t current = budget.load(std::memory_order_relaxed);
+	do {
+		if (current >= epoch + 12) return false;
+	} while (!budget.compare_exchange_weak(current, (current < epoch ? epoch : current) + 1,
+		std::memory_order_relaxed));
+	return true;
+}
+#endif
+
 void GenericLog(Log type, LogLevel level, const char *file, int line, const char* fmt, ...) {
+#ifdef WOPLAY_SWITCH_MODULE
+	if ((level == LogLevel::LDEBUG || level == LogLevel::LVERBOSE) && !WoPlayDebugBudget()) return;
+#endif
 	va_list args;
 	va_start(args, fmt);
 	g_logManager.LogLine(level, type, file, line, fmt, args);

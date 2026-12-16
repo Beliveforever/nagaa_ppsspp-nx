@@ -1,0 +1,68 @@
+"""Package the Windows WoPlay host with the installed PPSSPP libretro runtime."""
+import argparse
+import json
+from pathlib import Path
+from zipfile import ZipFile, ZIP_DEFLATED
+
+
+def network_tab():
+    def toggle(key, label):
+        return dict(key="ppsspp_" + key, label=label, type="bool", default="disabled", restart=True)
+
+    def choice(key, label, values, default):
+        return dict(key="ppsspp_" + key, label=label, type="enum", default=default, restart=True,
+                    menu_stepper=len(values) > 4, choices=[dict(label=v, value=v) for v in values])
+
+    options = [
+        toggle("enable_wlan", "启用无线网络"),
+        toggle("enable_builtin_pro_ad_hoc_server", "内置 Ad Hoc 服务器"),
+        choice("change_pro_ad_hoc_server_address", "Ad Hoc 服务器地址",
+               ["localhost", "socom.cc", "psp.gameplayer.club", "myneighborsushicat.com"], "socom.cc"),
+        choice("wlan_channel", "无线信道", ["Auto", "1", "6", "11"], "Auto"),
+        choice("port_offset", "端口偏移", [str(i * 1000) for i in range(66)], "0"),
+        toggle("enable_upnp", "启用 UPnP"),
+        toggle("upnp_use_original_port", "UPnP 使用原始端口"),
+        toggle("forced_first_connect", "强制首次连接"),
+    ]
+    return dict(name="联机", multiplayer=True, sections=[dict(title="PSP · Ad Hoc", options=options)])
+
+
+def package(runtime, build, output):
+    def read(path):
+        return json.loads(path.read_text(encoding="utf-8-sig"))
+
+    module = read(runtime / "module.json")
+    if module["id"] != "ppsspp" or not module["is_libretro"]:
+        raise ValueError("Expected the Windows PPSSPP libretro runtime")
+    module["version"] = read(Path(__file__).resolve().parents[1] / "module.json")["version"]
+    module["userStorageVersion"] = 1
+    settings = read(runtime / "settings.json")
+    settings["tabs"] = [tab for tab in settings["tabs"] if not tab.get("multiplayer")]
+    settings["tabs"].append(network_tab())
+    for tab in settings["tabs"]:
+        for section in tab["sections"]:
+            options = section["options"]
+            keys = {option["key"] for option in options}
+            if "fast_forward_hotkey" in keys and "rewind_hotkey" not in keys:
+                options.append(dict(key="rewind_hotkey", label="倒带", type="binding", default="None"))
+    files = {p.relative_to(runtime).as_posix(): p for p in runtime.rglob("*")
+             if p.is_file() and (p.suffix.lower() == ".dll" or
+                p.relative_to(runtime).parts[0] in {"lang", "gamelists", "shaders", "system", "ui",
+                                                  "icon.png", "LICENSE-PPSSPP.txt"})}
+    for name in ("woplay-ppsspp.exe", "woplay-ppsspp.dll"):
+        files[name] = build / name
+    if "ppsspp_libretro.dll" not in files:
+        raise FileNotFoundError("ppsspp_libretro.dll")
+    output.parent.mkdir(exist_ok=True, parents=True)
+    with ZipFile(output, "w", ZIP_DEFLATED, compresslevel=6) as archive:
+        for name, obj in (("module.json", module), ("settings.json", settings)):
+            archive.writestr("ppsspp/" + name, json.dumps(obj, ensure_ascii=False, indent=2) + "\n")
+        for name, path in sorted(files.items()):
+            archive.write(path, "ppsspp/" + name)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ("runtime", "build", "output"):
+        parser.add_argument(name, type=Path)
+    package(**vars(parser.parse_args()))

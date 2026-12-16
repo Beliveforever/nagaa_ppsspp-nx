@@ -1,0 +1,2095 @@
+{
+  "tabs": [
+    {
+      "name": "通用",
+      "sections": [
+        {
+          "title": "通用",
+          "options": [
+            {
+              "key": "save_on_exit",
+              "label": "退出时自动存档",
+              "type": "bool",
+              "default": true
+            },
+            {
+              "key": "General/SaveStateSlotCount",
+              "label": "即时存档栏位数",
+              "type": "int",
+              "default": 5,
+              "min": 1,
+              "max": 30
+            },
+            {
+              "key": "General/EnableStateUndo",
+              "label": "撤销存档",
+              "native_value": "True",
+              "type": "enum",
+              "choices": [
+                {
+                  "value": "@native",
+                  "label": "核心默认"
+                },
+                {
+                  "value": "True",
+                  "label": "开启"
+                },
+                {
+                  "value": "False",
+                  "label": "关闭"
+                }
+              ],
+              "default": "@native"
+            },
+            {
+              "key": "General/ConfirmLoadState",
+              "label": "读档前确认",
+              "native_value": "False",
+              "type": "enum",
+              "choices": [
+                {
+                  "value": "@native",
+                  "label": "核心默认"
+                },
+                {
+                  "value": "True",
+                  "label": "开启"
+                },
+                {
+                  "value": "False",
+                  "label": "关闭"
+                }
+              ],
+              "default": "@native"
+            },
+            {
+              "key": "General/ScreenshotMode",
+              "label": "截图模式",
+              "native_value": "0",
+              "type": "enum",
+              "choices": [
+                {
+                  "value": "@native",
+                  "label": "核心默认"
+                },
+                {
+                  "value": "0",
+                  "label": "最终画面"
+                },
+                {
+                  "value": "1",
+                  "label": "游戏原图"
+                }
+              ],
+              "default": "@native"
+            },
+            {
+              "key": "General/ScreenshotsAsPNG",
+              "label": "使用PNG截图",
+              "native_value": "False",
+              "type": "enum",
+              "choices": [
+                {
+                  "value": "@native",
+                  "label": "核心默认"
+                },
+                {
+                  "value": "True",
+                  "label": "开启"
+                },
+                {
+                  "value": "False",
+                  "label": "关闭"
+                }
+              ],
+              "default": "@native"
+            },
+            {
+              "key": "General/EnableCheats",
+              "label": "启用金手指",
+              "native_value": "False",
+              "type": "enum",
+              "choices": [
+                {
+                  "value": "@native",
+                  "label": "核心默认"
+                },
+                {
+                  "value": "True",
+                  "label": "开启"
+                },
+                {
+                  "value": "False",
+                  "label": "关闭"
+                }
+              ],
+              "default": "@native"
+            },
+            {
+              "key": "General/EnablePlugins",
+              "label": "启用插件",
+              "native_value": "True",
+              "type": "enum",
+              "choices": [
+                {
+                  "value": "@native",
+                  "label": "核心默认"
+                },
+                {
+                  "value": "True",
+                  "label": "开启"
+                },
+                {
+                  "value": "False",
+                  "label": "关闭"
+                }
+              ],
+              "default": "@native"
+            },
+            {
+              "key": "General/ReportAccurateFreeStorageSpace",
+              "label": "精确报告剩余空间",
+              "native_value": "False",
+              "type": "enum",
+              "choices": [
+                {
+                  "value": "@native",
+                  "label": "核心默认"
+                },
+                {
+                  "value": "True",
+                  "label": "开启"
+                },
+                {
+                  "value": "False",
+                  "label": "关闭"
+                }
+              ],
+              "default": "@native"
+            },
+            {
+              "key": "WoPlay/LegacyStateGroup",
+              "label": "读取旧版即时存档",
+              "type": "enum",
+              "default": "manual",
+              "choices": [
+                {
+                  "value": "manual",
+                  "label": "手动存档"
+                },
+                {
+                  "value": "cycle",
+                  "label": "循环存档"
+                },
+                {
+                  "value": "resume",
+                  "label": "继续游戏存档"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "处理器",
+      "sections": [
+        {
+          "title": "处理器",
+          "options": [
+            {
+              "key": "CPU/CPUCore",
+              "label": "处理器核心",
+              "native_value": "1",
+              "type": "enum",
+              "choices": [
+                {
+                  "value": "@native",
+                  "label": "核心默认"
+                },
+                {
+                  "value": "0",
+                  "label": "解释器"
+                },
+                {
+                  "value": "1",
+                  "label": "JIT"
+                },
+                {
+                  "value": "2",
+                  "label": "IR解释器"
+                },
+                {
+                  "value": "3",
+                  "label": "IR-JIT"
+                }
+              ],
+              "default": "@native",
+              "restart": true,
+              "menu_stepper": true
+            },
+            {
+              "key": "CPU/CPUSpeed",
+              "label": "CPU频率",
+              "type": "int",
+              "default": 0,
+              "min": 0,
+              "max": 1000
+            },
+            {
+              "key": "CPU/FastMemoryAccess",
+              "label": "快速内存",
+              "native_value": "True",
+              "type": "enum",
+              "choices": [
+                {
+                  "value": "@native",
+                  "label": "核心默认"
+                },
+                {
+                  "value": "True",
+                  "label": "开启"
+                },
+                {
+                  "value": "False",
+                  "label": "关闭"
+                }
+              ],
+              "default": "@native"
+            },
+            {
+              "key": "CPU/IOTimingMethod",
+              "label": "I/O时序",
+              "native_value": "0",
+              "type": "enum",
+              "choices": [
+                {
+                  "value": "@native",
+                  "label": "核心默认"
+                },
+                {
+                  "value": "0",
+                  "label": "快速"
+                },
+                {
+                  "value": "1",
+                  "label": "主机"
+                },
+                {
+                  "value": "2",
+                  "label": "模拟延迟"
+                },
+                {
+                  "value": "3",
+                  "label": "慢速读取"
+                }
+              ],
+              "default": "@native",
+              "menu_stepper": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "图形",
+      "sections": [
+        {
+          "title": "图形",
+          "options": [
+            {
+              "key": "Graphics/InternalResolution",
+              "label": "内部渲染分辨率",
+              "native_value": "0",
+              "type": "enum",
+              "choices": [
+                {
+                  "value": "@native",
+                  "label": "核心默认"
+                },
+                {
+                  "value": "0",
+                  "label": "自动"
+                },
+                {
+                  "value": "1",
+                  "label": "1×"
+                },
+                {
+                  "value": "2",
+                  "label": "2×"
+                },
+                {
+                  "value": "3",
+                  "label": "3×"
+                },
+                {
+                  "value": "4",
+                  "label": "4×"
+                },
+                {
+                  "value": "5",
+                  "label": "5×"
+                },
+                {
+                  "value": "6",
+                  "label": "6×"
+                },
+                {
+                  "value": "7",
+                  "label": "7×"
+                },
+                {
+                  "value": "8",
+                  "label": "8×"
+                },
+                {
+                  "value": "9",
+                  "label": "9×"
+                },
+                {
+                  "value": "10",
+                  "label": "10×"
+                }
+              ],
+              "default": "@native",
+              "menu_stepper": true
+            },
+            {
+              "key": "Graphics/MultiSampleLevel",
+              "label": "多重采样",
+              "native_value": "0",
+              "type": "enum",
+              "choices": [
+                {
+                  "value": "@native",
+                  "label": "核心默认"
+                },
+                {
+                  "value": "0",
+                  "label": "关闭"
+                },
+                {
+                  "value": "1",
+                  "label": "2x"
+                },
+                {
+                  "value": "2",
+                  "label": "4x"
+                },
+                {
+                  "value": "3",
+                  "label": "8x"
+                },
+                {
+                  "value": "4",
+                  "label": "16x"
+                }
+              ],
+              "default": "@native",
+              "menu_stepper": true
+            },
+            {
+              "key": "Graphics/VerticalSync",
+              "label": "垂直同步",
+              "native_value": "True",
+              "type": "enum",
+              "choices": [
+                {
+                  "value": "@native",
+                  "label": "核心默认"
+                },
+                {
+                  "value": "True",
+                  "label": "开启"
+                },
+                {
+                  "value": "False",
+                  "label": "关闭"
+                }
+              ],
+              "default": "@native"
+            },
+            {
+              "key": "Graphics/LowLatencyPresent",
+              "label": "低延迟显示",
+              "native_value": "False",
+              "type": "enum",
+              "choices": [
+                {
+                  "value": "@native",
+                  "label": "核心默认"
+                },
+                {
+                  "value": "True",
+                  "label": "开启"
+                },
+                {
+                  "value": "False",
+                  "label": "关闭"
+                }
+              ],
+              "default": "@native"
+            },
+            {
+              "key": "Graphics/InflightFrames",
+              "label": "并行帧数",
+              "native_value": "2",
+              "type": "enum",
+              "choices": [
+                {
+                  "value": "@native",
+                  "label": "核心默认"
+                },
+                {
+                  "value": "1",
+                  "label": "无缓冲"
+                },
+                {
+                  "value": "2",
+                  "label": "缓冲1帧"
+                },
+                {
+                  "value": "3",
+                  "label": "缓冲2帧"
+                }
+              ],
+              "default": "@native",
+              "restart": true
+            },
+            {
+              "key": "Graphics/FrameSkip",
+              "label": "跳帧",
+              "native_value": "0",
+              "type": "enum",
+              "choices": [
+                {
+                  "value": "@native",
+                  "label": "核心默认"
+                },
+                {
+                  "value": "0",
+                  "label": "关闭"
+                },
+                {
+                  "value": "1",
+                  "label": "1"
+                },
+                {
+                  "value": "2",
+                  "label": "2"
+                },
+                {
+                  "value": "3",
+                  "label": "3"
+                },
+                {
+                  "value": "4",
+                  "label": "4"
+                }
+              ],
+              "default": "@native",
+              "menu_stepper": true
+            },
+            {
+              "key": "Graphics/AutoFrameSkip",
+              "label": "自动跳帧",
+              "native_value": "False",
+              "type": "enum",
+              "choices": [
+                {
+                  "value": "@native",
+                  "label": "核心默认"
+                },
+                {
+                  "value": "True",
+                  "label": "开启"
+                },
+                {
+                  "value": "False",
+                  "label": "关闭"
+                }
+              ],
+              "default": "@native"
+            },
+            {
+              "key": "Graphics/RenderDuplicateFrames",
+              "label": "重复帧",
+              "native_value": "False",
+              "type": "enum",
+              "choices": [
+                {
+                  "value": "@native",
+                  "label": "核心默认"
+                },
+                {
+                  "value": "True",
+                  "label": "开启"
+                },
+                {
+                  "value": "False",
+                  "label": "关闭"
+                }
+              ],
+              "default": "@native"
+            },
+            {
+              "key": "Graphics/TextureFiltering",
+              "label": "纹理过滤",
+              "native_value": "1",
+              "type": "enum",
+              "choices": [
+                {
+                  "value": "@native",
+                  "label": "核心默认"
+                },
+                {
+                  "value": "1",
+                  "label": "自动"
+                },
+                {
+                  "value": "2",
+                  "label": "最近邻"
+                },
+                {
+                  "value": "3",
+                  "label": "线性"
+                },
+                {
+                  "value": "4",
+                  "label": "高质量"
+                }
+              ],
+              "default": "@native",
+              "menu_stepper": true
+            },
+            {
+              "key": "Graphics/Smart2DTexFiltering",
+              "label": "智能2D过滤",
+              "native_value": "False",
+              "type": "enum",
+              "choices": [
+                {
+                  "value": "@native",
+                  "label": "核心默认"
+                },
+                {
+                  "value": "True",
+                  "label": "开启"
+                },
+                {
+                  "value": "False",
+                  "label": "关闭"
+                }
+              ],
+              "default": "@native"
+            },
+            {
+              "key": "Graphics/AnisotropyLevel",
+              "label": "各向异性过滤",
+              "native_value": "4",
+              "type": "enum",
+              "choices": [
+                {
+                  "value": "@native",
+                  "label": "核心默认"
+                },
+                {
+                  "value": "0",
+                  "label": "关闭"
+                },
+                {
+                  "value": "1",
+                  "label": "2x"
+                },
+                {
+                  "value": "2",
+                  "label": "4x"
+                },
+                {
+                  "value": "3",
+                  "label": "8x"
+                },
+                {
+                  "value": "4",
+                  "label": "16x"
+                }
+              ],
+              "default": "@native",
+              "menu_stepper": true
+            },
+            {
+              "key": "Graphics/SwitchFrameGeneration",
+              "label": "LSFG补帧",
+              "type": "enum",
+              "default": "@native",
+              "native_value": "False",
+              "choices": [
+                {
+                  "value": "@native",
+                  "label": "核心默认"
+                },
+                {
+                  "value": "False",
+                  "label": "关闭"
+                },
+                {
+                  "value": "True",
+                  "label": "开启"
+                }
+              ]
+            },
+            {
+              "key": "Graphics/SwitchFrameGenerationPerformance",
+              "label": "LSFG性能模式",
+              "type": "enum",
+              "default": "@native",
+              "native_value": "True",
+              "choices": [
+                {
+                  "value": "@native",
+                  "label": "核心默认"
+                },
+                {
+                  "value": "False",
+                  "label": "关闭"
+                },
+                {
+                  "value": "True",
+                  "label": "开启"
+                }
+              ]
+            },
+            {
+              "key": "Graphics/PrecompilePipelinesOnBoot",
+              "label": "启动时预编译管线",
+              "type": "enum",
+              "default": "False",
+              "choices": [
+                {
+                  "value": "False",
+                  "label": "关闭"
+                },
+                {
+                  "value": "True",
+                  "label": "开启"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "pausePage": "display"
+    },
+    {
+      "name": "纹理",
+      "sections": [
+        {
+          "title": "纹理",
+          "options": [
+            {
+              "key": "Graphics/TexScalingLevel",
+              "label": "纹理放大倍数",
+              "native_value": "1",
+              "type": "enum",
+              "choices": [
+                {
+                  "value": "@native",
+                  "label": "核心默认"
+                },
+                {
+                  "value": "1",
+                  "label": "关闭"
+                },
+                {
+                  "value": "2",
+                  "label": "2x"
+                },
+                {
+                  "value": "3",
+                  "label": "3x"
+                },
+                {
+                  "value": "4",
+                  "label": "4x"
+                },
+                {
+                  "value": "5",
+                  "label": "5x"
+                }
+              ],
+              "default": "@native",
+              "menu_stepper": true
+            },
+            {
+              "key": "Graphics/TexScalingType",
+              "label": "纹理放大算法",
+              "native_value": "0",
+              "type": "enum",
+              "choices": [
+                {
+                  "value": "@native",
+                  "label": "核心默认"
+                },
+                {
+                  "value": "0",
+                  "label": "xBRZ"
+                },
+                {
+                  "value": "1",
+                  "label": "混合"
+                },
+                {
+                  "value": "2",
+                  "label": "双三次"
+                },
+                {
+                  "value": "3",
+                  "label": "混合双三次"
+                }
+              ],
+              "default": "@native",
+              "menu_stepper": true
+            },
+            {
+              "key": "Graphics/TexDeposterize",
+              "label": "去除色阶",
+              "native_value": "False",
+              "type": "enum",
+              "choices": [
+                {
+                  "value": "@native",
+                  "label": "核心默认"
+                },
+                {
+                  "value": "True",
+                  "label": "开启"
+                },
+                {
+                  "value": "False",
+                  "label": "关闭"
+                }
+              ],
+              "default": "@native"
+            },
+            {
+              "key": "Graphics/ReplaceTextures",
+              "label": "纹理替换",
+              "native_value": "True",
+              "type": "enum",
+              "choices": [
+                {
+                  "value": "@native",
+                  "label": "核心默认"
+                },
+                {
+                  "value": "True",
+                  "label": "开启"
+                },
+                {
+                  "value": "False",
+                  "label": "关闭"
+                }
+              ],
+              "default": "@native"
+            },
+            {
+              "key": "Graphics/ReplacementTextureLoadSpeed",
+              "label": "替换纹理加载速度",
+              "native_value": "0",
+              "type": "enum",
+              "choices": [
+                {
+                  "value": "@native",
+                  "label": "核心默认"
+                },
+                {
+                  "value": "0",
+                  "label": "慢速"
+                },
+                {
+                  "value": "1",
+                  "label": "中速"
+                },
+                {
+                  "value": "2",
+                  "label": "快速"
+                },
+                {
+                  "value": "3",
+                  "label": "立即"
+                }
+              ],
+              "default": "@native",
+              "menu_stepper": true
+            }
+          ]
+        }
+      ],
+      "pausePage": "display"
+    },
+    {
+      "name": "性能",
+      "sections": [
+        {
+          "title": "性能",
+          "options": [
+            {
+              "key": "Graphics/SkipBufferEffects",
+              "label": "跳过缓冲区效果",
+              "native_value": "False",
+              "type": "enum",
+              "choices": [
+                {
+                  "value": "@native",
+                  "label": "核心默认"
+                },
+                {
+                  "value": "True",
+                  "label": "开启"
+                },
+                {
+                  "value": "False",
+                  "label": "关闭"
+                }
+              ],
+              "default": "@native"
+            },
+            {
+              "key": "Graphics/SkipGPUReadbackMode",
+              "label": "GPU回读模式",
+              "native_value": "0",
+              "type": "enum",
+              "choices": [
+                {
+                  "value": "@native",
+                  "label": "核心默认"
+                },
+                {
+                  "value": "0",
+                  "label": "正常"
+                },
+                {
+                  "value": "1",
+                  "label": "跳过"
+                },
+                {
+                  "value": "2",
+                  "label": "复制到纹理"
+                }
+              ],
+              "default": "@native"
+            },
+            {
+              "key": "Graphics/BloomHack",
+              "label": "光晕效果",
+              "native_value": "0",
+              "type": "enum",
+              "choices": [
+                {
+                  "value": "@native",
+                  "label": "核心默认"
+                },
+                {
+                  "value": "0",
+                  "label": "关闭"
+                },
+                {
+                  "value": "1",
+                  "label": "保守"
+                },
+                {
+                  "value": "2",
+                  "label": "均衡"
+                },
+                {
+                  "value": "3",
+                  "label": "激进"
+                }
+              ],
+              "default": "@native",
+              "menu_stepper": true
+            },
+            {
+              "key": "Graphics/DepthRasterMode",
+              "label": "深度光栅化",
+              "native_value": "0",
+              "type": "enum",
+              "choices": [
+                {
+                  "value": "@native",
+                  "label": "核心默认"
+                },
+                {
+                  "value": "0",
+                  "label": "自动"
+                },
+                {
+                  "value": "1",
+                  "label": "低精度"
+                },
+                {
+                  "value": "2",
+                  "label": "关闭"
+                },
+                {
+                  "value": "3",
+                  "label": "始终开启"
+                }
+              ],
+              "default": "@native",
+              "menu_stepper": true
+            }
+          ]
+        }
+      ],
+      "pausePage": "display"
+    },
+    {
+      "name": "速度",
+      "sections": [
+        {
+          "title": "速度",
+          "options": [
+            {
+              "key": "Graphics/AltSpeedPercent",
+              "label": "备用速度",
+              "type": "text",
+              "default": "",
+              "menu_percent": true,
+              "menu_min": -1,
+              "menu_max": 1000,
+              "menu_step": 5,
+              "native_value": "0"
+            },
+            {
+              "key": "Graphics/AltSpeedPercent2",
+              "label": "备用速度2",
+              "type": "text",
+              "default": "",
+              "menu_percent": true,
+              "menu_min": -1,
+              "menu_max": 1000,
+              "menu_step": 5,
+              "native_value": "-1"
+            },
+            {
+              "key": "Graphics/AnalogAltSpeedPercent",
+              "label": "模拟快进速度",
+              "type": "text",
+              "default": "",
+              "menu_percent": true,
+              "menu_min": 1,
+              "menu_max": 1000,
+              "menu_step": 5,
+              "native_value": "400"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "音频",
+      "sections": [
+        {
+          "title": "音频",
+          "options": [
+            {
+              "key": "Sound/Enable",
+              "label": "启用声音",
+              "native_value": "True",
+              "type": "enum",
+              "choices": [
+                {
+                  "value": "@native",
+                  "label": "核心默认"
+                },
+                {
+                  "value": "True",
+                  "label": "开启"
+                },
+                {
+                  "value": "False",
+                  "label": "关闭"
+                }
+              ],
+              "default": "@native"
+            },
+            {
+              "key": "Sound/GameVolume",
+              "label": "游戏音量",
+              "type": "text",
+              "default": "",
+              "menu_percent": true,
+              "menu_min": 0,
+              "menu_max": 100,
+              "menu_step": 1,
+              "native_value": "100"
+            },
+            {
+              "key": "Sound/ReverbRelativeVolume",
+              "label": "混响音量",
+              "type": "text",
+              "default": "",
+              "menu_percent": true,
+              "menu_min": 0,
+              "menu_max": 200,
+              "menu_step": 1,
+              "native_value": "100"
+            },
+            {
+              "key": "Sound/AltSpeedRelativeVolume",
+              "label": "快进音量",
+              "type": "text",
+              "default": "",
+              "menu_percent": true,
+              "menu_min": 0,
+              "menu_max": 100,
+              "menu_step": 1,
+              "native_value": "100"
+            },
+            {
+              "key": "Sound/AchievementVolume",
+              "label": "成就音量",
+              "type": "text",
+              "default": "",
+              "menu_percent": true,
+              "menu_min": 0,
+              "menu_max": 100,
+              "menu_step": 1,
+              "native_value": "75"
+            },
+            {
+              "key": "Sound/AudioSyncMode",
+              "label": "音频同步",
+              "native_value": "0",
+              "type": "enum",
+              "choices": [
+                {
+                  "value": "@native",
+                  "label": "核心默认"
+                },
+                {
+                  "value": "0",
+                  "label": "平滑同步"
+                },
+                {
+                  "value": "1",
+                  "label": "低延迟"
+                }
+              ],
+              "default": "@native"
+            },
+            {
+              "key": "Sound/FillAudioGaps",
+              "label": "填补音频间隙",
+              "native_value": "True",
+              "type": "enum",
+              "choices": [
+                {
+                  "value": "@native",
+                  "label": "核心默认"
+                },
+                {
+                  "value": "True",
+                  "label": "开启"
+                },
+                {
+                  "value": "False",
+                  "label": "关闭"
+                }
+              ],
+              "default": "@native"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "系统",
+      "sections": [
+        {
+          "title": "系统",
+          "options": [
+            {
+              "key": "SystemParam/PSPModel",
+              "label": "PSP型号",
+              "native_value": "1",
+              "type": "enum",
+              "choices": [
+                {
+                  "value": "@native",
+                  "label": "核心默认"
+                },
+                {
+                  "value": "0",
+                  "label": "PSP-1000"
+                },
+                {
+                  "value": "1",
+                  "label": "PSP-2000/3000"
+                }
+              ],
+              "default": "@native",
+              "restart": true
+            },
+            {
+              "key": "SystemParam/NickName",
+              "label": "昵称",
+              "type": "text",
+              "default": ""
+            },
+            {
+              "key": "SystemParam/GameLanguage",
+              "label": "系统语言",
+              "native_value": "-1",
+              "type": "enum",
+              "choices": [
+                {
+                  "value": "@native",
+                  "label": "核心默认"
+                },
+                {
+                  "value": "-1",
+                  "label": "自动"
+                },
+                {
+                  "value": "0",
+                  "label": "日语"
+                },
+                {
+                  "value": "1",
+                  "label": "英语"
+                },
+                {
+                  "value": "2",
+                  "label": "法语"
+                },
+                {
+                  "value": "3",
+                  "label": "西班牙语"
+                },
+                {
+                  "value": "4",
+                  "label": "德语"
+                },
+                {
+                  "value": "5",
+                  "label": "意大利语"
+                },
+                {
+                  "value": "6",
+                  "label": "荷兰语"
+                },
+                {
+                  "value": "7",
+                  "label": "葡萄牙语"
+                },
+                {
+                  "value": "8",
+                  "label": "俄语"
+                },
+                {
+                  "value": "9",
+                  "label": "韩语"
+                },
+                {
+                  "value": "10",
+                  "label": "繁体中文"
+                },
+                {
+                  "value": "11",
+                  "label": "简体中文"
+                }
+              ],
+              "default": "@native",
+              "menu_stepper": true
+            },
+            {
+              "key": "SystemParam/ButtonPreference",
+              "label": "确认按键",
+              "native_value": "1",
+              "type": "enum",
+              "choices": [
+                {
+                  "value": "@native",
+                  "label": "核心默认"
+                },
+                {
+                  "value": "0",
+                  "label": "○确认"
+                },
+                {
+                  "value": "1",
+                  "label": "×确认"
+                }
+              ],
+              "default": "@native"
+            },
+            {
+              "key": "SystemParam/ParamTimeFormat",
+              "label": "时间格式",
+              "native_value": "0",
+              "type": "enum",
+              "choices": [
+                {
+                  "value": "@native",
+                  "label": "核心默认"
+                },
+                {
+                  "value": "0",
+                  "label": "24小时制"
+                },
+                {
+                  "value": "1",
+                  "label": "12小时制"
+                }
+              ],
+              "default": "@native"
+            },
+            {
+              "key": "SystemParam/ParamDateFormat",
+              "label": "日期格式",
+              "native_value": "0",
+              "type": "enum",
+              "choices": [
+                {
+                  "value": "@native",
+                  "label": "核心默认"
+                },
+                {
+                  "value": "0",
+                  "label": "年月日"
+                },
+                {
+                  "value": "1",
+                  "label": "月日年"
+                },
+                {
+                  "value": "2",
+                  "label": "日月年"
+                }
+              ],
+              "default": "@native"
+            },
+            {
+              "key": "SystemParam/DayLightSavings",
+              "label": "夏令时",
+              "native_value": "False",
+              "type": "enum",
+              "choices": [
+                {
+                  "value": "@native",
+                  "label": "核心默认"
+                },
+                {
+                  "value": "True",
+                  "label": "开启"
+                },
+                {
+                  "value": "False",
+                  "label": "关闭"
+                }
+              ],
+              "default": "@native"
+            },
+            {
+              "key": "SystemParam/MemStickSize",
+              "label": "记忆棒容量",
+              "type": "int",
+              "default": 16,
+              "min": 1,
+              "max": 32
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "控制",
+      "sections": [
+        {
+          "title": "控制",
+          "options": [
+            {
+              "key": "Control/AnalogLimiterDeadzone",
+              "label": "模拟摇杆限制死区",
+              "type": "float",
+              "default": 0.6,
+              "min": 0.0,
+              "max": 1.0
+            },
+            {
+              "key": "Control/AnalogTriggerThreshold",
+              "label": "扳机阈值",
+              "type": "float",
+              "default": 0.75,
+              "min": 0.02,
+              "max": 0.98
+            },
+            {
+              "key": "Control/AnalogStickThreshold",
+              "label": "摇杆阈值",
+              "type": "float",
+              "default": 0.75,
+              "min": 0.2,
+              "max": 0.98
+            },
+            {
+              "key": "Control/RapidFileInterval",
+              "label": "连发间隔",
+              "type": "int",
+              "default": 5,
+              "min": 1,
+              "max": 10
+            },
+            {
+              "key": "Control/ShowTouchControls",
+              "label": "屏幕触控按钮",
+              "native_value": "False",
+              "type": "enum",
+              "choices": [
+                {
+                  "value": "@native",
+                  "label": "核心默认"
+                },
+                {
+                  "value": "True",
+                  "label": "开启"
+                },
+                {
+                  "value": "False",
+                  "label": "关闭"
+                }
+              ],
+              "default": "@native"
+            },
+            {
+              "key": "Control/TouchButtonStyle",
+              "label": "触控样式",
+              "native_value": "1",
+              "type": "enum",
+              "choices": [
+                {
+                  "value": "@native",
+                  "label": "核心默认"
+                },
+                {
+                  "value": "0",
+                  "label": "经典"
+                },
+                {
+                  "value": "1",
+                  "label": "细边框"
+                },
+                {
+                  "value": "2",
+                  "label": "发光边框"
+                }
+              ],
+              "default": "@native"
+            },
+            {
+              "key": "Control/TouchButtonOpacity",
+              "label": "触控透明度",
+              "type": "int",
+              "default": 65,
+              "min": 0,
+              "max": 100
+            },
+            {
+              "key": "Control/TouchButtonHideSeconds",
+              "label": "触控隐藏延时",
+              "type": "int",
+              "default": 8,
+              "min": 0,
+              "max": 300
+            },
+            {
+              "key": "Control/DisableDpadDiagonals",
+              "label": "禁用方向键斜向",
+              "native_value": "False",
+              "type": "enum",
+              "choices": [
+                {
+                  "value": "@native",
+                  "label": "核心默认"
+                },
+                {
+                  "value": "True",
+                  "label": "开启"
+                },
+                {
+                  "value": "False",
+                  "label": "关闭"
+                }
+              ],
+              "default": "@native"
+            },
+            {
+              "key": "Control/AutoCenterTouchAnalog",
+              "label": "摇杆自动回中",
+              "native_value": "False",
+              "type": "enum",
+              "choices": [
+                {
+                  "value": "@native",
+                  "label": "核心默认"
+                },
+                {
+                  "value": "True",
+                  "label": "开启"
+                },
+                {
+                  "value": "False",
+                  "label": "关闭"
+                }
+              ],
+              "default": "@native"
+            },
+            {
+              "key": "Control/StickyTouchDPad",
+              "label": "固定触控方向键",
+              "native_value": "False",
+              "type": "enum",
+              "choices": [
+                {
+                  "value": "@native",
+                  "label": "核心默认"
+                },
+                {
+                  "value": "True",
+                  "label": "开启"
+                },
+                {
+                  "value": "False",
+                  "label": "关闭"
+                }
+              ],
+              "default": "@native"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "联机",
+      "sections": [
+        {
+          "title": "PSP · Ad Hoc",
+          "options": [
+            {
+              "key": "Network/EnableWlan",
+              "label": "启用无线网络",
+              "native_value": "False",
+              "type": "enum",
+              "choices": [
+                {
+                  "value": "@native",
+                  "label": "核心默认"
+                },
+                {
+                  "value": "True",
+                  "label": "开启"
+                },
+                {
+                  "value": "False",
+                  "label": "关闭"
+                }
+              ],
+              "default": "@native"
+            },
+            {
+              "key": "Network/EnableAdhocServer",
+              "label": "内置AdHoc服务器",
+              "native_value": "False",
+              "type": "enum",
+              "choices": [
+                {
+                  "value": "@native",
+                  "label": "核心默认"
+                },
+                {
+                  "value": "True",
+                  "label": "开启"
+                },
+                {
+                  "value": "False",
+                  "label": "关闭"
+                }
+              ],
+              "default": "@native"
+            },
+            {
+              "key": "Network/proAdhocServer",
+              "label": "AdHoc服务器地址",
+              "type": "text",
+              "default": ""
+            },
+            {
+              "key": "Network/AdhocServerRelayMode",
+              "label": "中继模式",
+              "native_value": "0",
+              "type": "enum",
+              "choices": [
+                {
+                  "value": "@native",
+                  "label": "核心默认"
+                },
+                {
+                  "value": "0",
+                  "label": "自动"
+                },
+                {
+                  "value": "1",
+                  "label": "开启"
+                },
+                {
+                  "value": "2",
+                  "label": "关闭"
+                }
+              ],
+              "default": "@native"
+            },
+            {
+              "key": "Network/AdhocUseUdp",
+              "label": "使用UDP",
+              "native_value": "False",
+              "type": "enum",
+              "choices": [
+                {
+                  "value": "@native",
+                  "label": "核心默认"
+                },
+                {
+                  "value": "True",
+                  "label": "开启"
+                },
+                {
+                  "value": "False",
+                  "label": "关闭"
+                }
+              ],
+              "default": "@native"
+            },
+            {
+              "key": "Network/AdhocRelayModeEnetPdpReliable",
+              "label": "可靠PDP传输",
+              "native_value": "True",
+              "type": "enum",
+              "choices": [
+                {
+                  "value": "@native",
+                  "label": "核心默认"
+                },
+                {
+                  "value": "True",
+                  "label": "开启"
+                },
+                {
+                  "value": "False",
+                  "label": "关闭"
+                }
+              ],
+              "default": "@native"
+            },
+            {
+              "key": "Network/PortOffset",
+              "label": "端口偏移",
+              "type": "int",
+              "default": 10000,
+              "min": 0,
+              "max": 60000
+            },
+            {
+              "key": "Network/InfrastructureUsername",
+              "label": "网络用户名",
+              "type": "text",
+              "default": ""
+            },
+            {
+              "key": "Network/InfrastructureAutoDNS",
+              "label": "自动DNS",
+              "native_value": "True",
+              "type": "enum",
+              "choices": [
+                {
+                  "value": "@native",
+                  "label": "核心默认"
+                },
+                {
+                  "value": "True",
+                  "label": "开启"
+                },
+                {
+                  "value": "False",
+                  "label": "关闭"
+                }
+              ],
+              "default": "@native"
+            },
+            {
+              "key": "Network/PrimaryDNSServer",
+              "label": "首选DNS",
+              "type": "text",
+              "default": ""
+            },
+            {
+              "key": "Network/MinTimeout",
+              "label": "最小超时",
+              "type": "int",
+              "default": 0,
+              "min": 0,
+              "max": 15000
+            },
+            {
+              "key": "Network/ForcedFirstConnect",
+              "label": "强制首次连接",
+              "native_value": "False",
+              "type": "enum",
+              "choices": [
+                {
+                  "value": "@native",
+                  "label": "核心默认"
+                },
+                {
+                  "value": "True",
+                  "label": "开启"
+                },
+                {
+                  "value": "False",
+                  "label": "关闭"
+                }
+              ],
+              "default": "@native"
+            },
+            {
+              "key": "Network/EnableNetworkChat",
+              "label": "启用联机聊天",
+              "native_value": "False",
+              "type": "enum",
+              "choices": [
+                {
+                  "value": "@native",
+                  "label": "核心默认"
+                },
+                {
+                  "value": "True",
+                  "label": "开启"
+                },
+                {
+                  "value": "False",
+                  "label": "关闭"
+                }
+              ],
+              "default": "@native"
+            },
+            {
+              "key": "Network/ChatButtonPosition",
+              "label": "聊天按钮位置",
+              "native_value": "0",
+              "type": "enum",
+              "choices": [
+                {
+                  "value": "@native",
+                  "label": "核心默认"
+                },
+                {
+                  "value": "0",
+                  "label": "左下"
+                },
+                {
+                  "value": "1",
+                  "label": "下方"
+                },
+                {
+                  "value": "2",
+                  "label": "右下"
+                },
+                {
+                  "value": "3",
+                  "label": "左上"
+                },
+                {
+                  "value": "4",
+                  "label": "上方"
+                },
+                {
+                  "value": "5",
+                  "label": "右上"
+                },
+                {
+                  "value": "6",
+                  "label": "左侧"
+                },
+                {
+                  "value": "7",
+                  "label": "右侧"
+                },
+                {
+                  "value": "8",
+                  "label": "隐藏"
+                }
+              ],
+              "default": "@native",
+              "menu_stepper": true
+            },
+            {
+              "key": "Network/ChatScreenPosition",
+              "label": "聊天窗口位置",
+              "native_value": "0",
+              "type": "enum",
+              "choices": [
+                {
+                  "value": "@native",
+                  "label": "核心默认"
+                },
+                {
+                  "value": "0",
+                  "label": "左下"
+                },
+                {
+                  "value": "1",
+                  "label": "下方"
+                },
+                {
+                  "value": "2",
+                  "label": "右下"
+                },
+                {
+                  "value": "3",
+                  "label": "左上"
+                },
+                {
+                  "value": "4",
+                  "label": "上方"
+                },
+                {
+                  "value": "5",
+                  "label": "右上"
+                }
+              ],
+              "default": "@native",
+              "menu_stepper": true
+            },
+            {
+              "key": "Network/ChatTimestamps",
+              "label": "聊天时间戳",
+              "native_value": "True",
+              "type": "enum",
+              "choices": [
+                {
+                  "value": "@native",
+                  "label": "核心默认"
+                },
+                {
+                  "value": "True",
+                  "label": "开启"
+                },
+                {
+                  "value": "False",
+                  "label": "关闭"
+                }
+              ],
+              "default": "@native"
+            },
+            {
+              "key": "Network/EnableQuickChat",
+              "label": "快捷聊天",
+              "native_value": "True",
+              "type": "enum",
+              "choices": [
+                {
+                  "value": "@native",
+                  "label": "核心默认"
+                },
+                {
+                  "value": "True",
+                  "label": "开启"
+                },
+                {
+                  "value": "False",
+                  "label": "关闭"
+                }
+              ],
+              "default": "@native"
+            },
+            {
+              "key": "Network/QuickChat1",
+              "label": "快捷消息1",
+              "type": "text",
+              "default": ""
+            },
+            {
+              "key": "Network/QuickChat2",
+              "label": "快捷消息2",
+              "type": "text",
+              "default": ""
+            },
+            {
+              "key": "Network/QuickChat3",
+              "label": "快捷消息3",
+              "type": "text",
+              "default": ""
+            },
+            {
+              "key": "Network/QuickChat4",
+              "label": "快捷消息4",
+              "type": "text",
+              "default": ""
+            },
+            {
+              "key": "Network/QuickChat5",
+              "label": "快捷消息5",
+              "type": "text",
+              "default": ""
+            }
+          ]
+        }
+      ],
+      "multiplayer": true
+    },
+    {
+      "name": "按键映射",
+      "sections": [
+        {
+          "title": "PSP",
+          "options": [
+            {
+              "key": "psp.key.circle",
+              "label": "圆圈 ○",
+              "type": "binding",
+              "default": "A"
+            },
+            {
+              "key": "psp.key.cross",
+              "label": "叉号 ×",
+              "type": "binding",
+              "default": "B"
+            },
+            {
+              "key": "psp.key.triangle",
+              "label": "三角 △",
+              "type": "binding",
+              "default": "X"
+            },
+            {
+              "key": "psp.key.square",
+              "label": "方块 □",
+              "type": "binding",
+              "default": "Y"
+            },
+            {
+              "key": "psp.key.l",
+              "label": "L",
+              "type": "binding",
+              "default": "L"
+            },
+            {
+              "key": "psp.key.r",
+              "label": "R",
+              "type": "binding",
+              "default": "R"
+            },
+            {
+              "key": "psp.key.start",
+              "label": "START",
+              "type": "binding",
+              "default": "Plus"
+            },
+            {
+              "key": "psp.key.select",
+              "label": "SELECT",
+              "type": "binding",
+              "default": "Minus"
+            },
+            {
+              "key": "psp.key.up",
+              "label": "方向键上",
+              "type": "binding",
+              "default": "Up"
+            },
+            {
+              "key": "psp.key.down",
+              "label": "方向键下",
+              "type": "binding",
+              "default": "Down"
+            },
+            {
+              "key": "psp.key.left",
+              "label": "方向键左",
+              "type": "binding",
+              "default": "Left"
+            },
+            {
+              "key": "psp.key.right",
+              "label": "方向键右",
+              "type": "binding",
+              "default": "Right"
+            },
+            {
+              "key": "psp.key.analogUp",
+              "label": "摇杆上",
+              "type": "binding",
+              "default": "LStickUp"
+            },
+            {
+              "key": "psp.key.analogDown",
+              "label": "摇杆下",
+              "type": "binding",
+              "default": "LStickDown"
+            },
+            {
+              "key": "psp.key.analogLeft",
+              "label": "摇杆左",
+              "type": "binding",
+              "default": "LStickLeft"
+            },
+            {
+              "key": "psp.key.analogRight",
+              "label": "摇杆右",
+              "type": "binding",
+              "default": "LStickRight"
+            },
+            {
+              "key": "psp.key.fast",
+              "label": "快进",
+              "type": "binding",
+              "default": "StickR"
+            },
+            {
+              "key": "psp.key.rewind",
+              "label": "倒带",
+              "type": "binding",
+              "default": "None"
+            },
+            {
+              "key": "psp.key.quickSave",
+              "label": "快速存档",
+              "type": "binding",
+              "default": "None"
+            },
+            {
+              "key": "psp.key.quickLoad",
+              "label": "快速读档",
+              "type": "binding",
+              "default": "None"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "遮罩",
+      "pausePage": "display",
+      "displayTab": "遮罩",
+      "sections": [
+        {
+          "title": "遮罩",
+          "options": [
+            {
+              "key": "overlayLayer",
+              "label": "遮罩层级",
+              "type": "enum",
+              "default": "above",
+              "overlay_control": true,
+              "choices": [
+                {
+                  "value": "above",
+                  "label": "画面上方"
+                },
+                {
+                  "value": "below",
+                  "label": "画面下方"
+                }
+              ]
+            },
+            {
+              "key": "overlayEnabled",
+              "label": "启用遮罩",
+              "type": "bool",
+              "default": false,
+              "overlay_control": true
+            },
+            {
+              "key": "overlayPath",
+              "label": "遮罩路径",
+              "type": "string",
+              "default": "",
+              "overlay_control": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "着色器",
+      "pausePage": "display",
+      "displayTab": "着色器",
+      "sections": [
+        {
+          "title": "着色器",
+          "options": [
+            {
+              "key": "filter",
+              "label": "内置滤镜",
+              "type": "enum",
+              "default": "0",
+              "choices": [
+                {
+                  "value": "0",
+                  "label": "关闭"
+                },
+                {
+                  "value": "FXAA",
+                  "label": "FXAA"
+                },
+                {
+                  "value": "Natural",
+                  "label": "自然色彩"
+                },
+                {
+                  "value": "Sharpen",
+                  "label": "锐化"
+                },
+                {
+                  "value": "CRT",
+                  "label": "显像管"
+                },
+                {
+                  "value": "Scanlines",
+                  "label": "扫描线"
+                },
+                {
+                  "value": "PSPColor",
+                  "label": "PSP 色彩"
+                }
+              ]
+            },
+            {
+              "key": "shaderEnabled",
+              "label": "启用 Slang 着色器",
+              "type": "bool",
+              "default": false,
+              "editor_only": true
+            },
+            {
+              "key": "shaderPreset",
+              "label": "Slang 预设",
+              "type": "string",
+              "default": "",
+              "editor_only": true
+            },
+            {
+              "key": "shaderParameters",
+              "label": "着色器参数",
+              "type": "string",
+              "default": "{}",
+              "editor_only": true
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

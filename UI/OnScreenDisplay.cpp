@@ -19,6 +19,9 @@
 
 #include "Common/TimeUtil.h"
 #include "Core/Config.h"
+#ifdef WOPLAY_SWITCH_MODULE
+#include "gbastation/switch/PauseBridge.h"
+#endif
 
 static inline const char *DeNull(const char *ptr) {
 	return ptr ? ptr : "";
@@ -111,6 +114,10 @@ static void RenderLeaderboardTracker(UIContext &dc, const Bounds &bounds, const 
 }
 
 void OnScreenMessagesView::Draw(UIContext &dc) {
+#ifdef WOPLAY_SWITCH_MODULE
+	// WoPlay draws the same queue after post-processing.
+	return;
+#endif
 	dc.Flush();
 
 	double now = time_now_d();
@@ -376,6 +383,10 @@ std::string OnScreenMessagesView::DescribeText() const {
 
 // Asynchronous!
 bool OnScreenMessagesView::Dismiss(float x, float y) {
+#ifdef WOPLAY_SWITCH_MODULE
+	return bounds_.w > 0 && bounds_.h > 0 &&
+		WoPSP::DismissNotice((x - bounds_.x) / bounds_.w, (y - bounds_.y) / bounds_.h);
+#endif
 	bool dismissed = false;
 	std::lock_guard<std::mutex> lock(clickMutex_);
 	double now = time_now_d();

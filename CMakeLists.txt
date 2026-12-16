@@ -422,7 +422,7 @@ endif()
 # naett wraps a native HTTPS implementation per platform: WinHTTP on Windows, the Java
 # APIs on Android, NSURLSession on macOS, and libcurl elsewhere.
 if(USE_LIBNX)
-	set(PPSSPP_SWITCH_RELEASE_VERSION "1.1.2" CACHE STRING "PPSSPP Switch release version")
+	set(PPSSPP_SWITCH_RELEASE_VERSION "1.1.11" CACHE STRING "PPSSPP Switch release version")
 	add_compile_definitions(PPSSPP_SWITCH_RELEASE_VERSION="${PPSSPP_SWITCH_RELEASE_VERSION}")
 	find_path(SWITCH_CURL_INCLUDE_DIR curl/curl.h REQUIRED)
 	find_library(SWITCH_CURL_LIBRARY NAMES curl REQUIRED)
@@ -471,10 +471,31 @@ include_directories(ext/glslang)
 # Anyway, glew will be going away anyway.
 include_directories(ext/glew)
 
+option(WOPLAY_SWITCH_MODULE "Build the WoPlay Switch core" OFF)
+if(WOPLAY_SWITCH_MODULE)
+	if(NOT USE_LIBNX OR PPSSPP_SWITCH2 OR LIBRETRO)
+		message(FATAL_ERROR "WoPlay Vulkan requires the standalone Switch target")
+	endif()
+	set(NO_OPENGL ON)
+	add_compile_definitions(WOPLAY_SWITCH_MODULE)
+	option(WOPLAY_EDEN_TEST "Use a flat PSP address space for standalone Eden tests" OFF)
+	if(WOPLAY_EDEN_TEST)
+		add_compile_definitions(WOPLAY_EDEN_TEST MASKED_PSP_MEMORY NO_MMAP)
+	endif()
+endif()
+
 if(USE_LIBNX)
-	find_package(OpenGL CONFIG REQUIRED)
 	find_package(Vulkan CONFIG REQUIRED)
-	set(OPENGL_LIBRARIES OpenGL::GL)
+	if(WOPLAY_SWITCH_MODULE)
+		# The existing SDL3 Switch platform library still has EGL entry points.
+		# Resolve those from the same Mesa SDK as Vulkan.
+		set(OPENGL_SWITCH_VULKAN_LIBRARY "${Vulkan_LIBRARY}")
+		find_package(OpenGL CONFIG REQUIRED)
+		set(OPENGL_LIBRARIES OpenGL::EGL)
+	else()
+		find_package(OpenGL CONFIG REQUIRED)
+		set(OPENGL_LIBRARIES OpenGL::GL)
+	endif()
 elseif(OPENXR AND NOT ARMV7_DEVICE)
 	set(OPENGL_LIBRARIES GLESv3 EGL)
 elseif(NOT OPENGL_LIBRARIES AND USING_GLES2)
@@ -1183,8 +1204,15 @@ else()
 		SDL/SDLJoystick.cpp
 		SDL/SDLMain.cpp
 		SDL/SDLUtil.cpp
-		SDL/SDLGLGraphicsContext.cpp
 	)
+	if(NOT WOPLAY_SWITCH_MODULE)
+		list(APPEND targetExtra SDL/SDLGLGraphicsContext.cpp)
+	else()
+		list(APPEND targetExtra UI/WoPlayPauseScreen.cpp UI/WoPlayPauseScreen.h)
+		get_target_property(woplay_sdl_deps SDL3::SDL3-static INTERFACE_LINK_LIBRARIES)
+		list(REMOVE_ITEM woplay_sdl_deps "$<LINK_ONLY:EGL>" "$<LINK_ONLY:glapi>" "$<LINK_ONLY:drm_nouveau>")
+		set_property(TARGET SDL3::SDL3-static PROPERTY INTERFACE_LINK_LIBRARIES "${woplay_sdl_deps}")
+	endif()
 	if(USE_LIBNX)
 		list(APPEND targetExtra
 			Common/File/SwitchStorage.h
@@ -1777,6 +1805,27 @@ if(NOT ANDROID)
 	file(INSTALL ${NativeAssets} DESTINATION assets)
 	file(INSTALL ${UIImages} DESTINATION assets/ui_images)
 	file(INSTALL assets/flash0 DESTINATION assets)
+endif()
+
+if(WOPLAY_SWITCH_MODULE)
+    set(woplay_native "${CMAKE_SOURCE_DIR}/../GBAStationEX/tools/cores/native")
+    include("${woplay_native}/switch_session.cmake")
+    foreach(target Core ppsspp_ui ${TargetBin})
+        target_compile_definitions(${target} PRIVATE WOPLAY_SWITCH_MODULE)
+        target_include_directories(${target} PRIVATE "${woplay_native}")
+    endforeach()
+    set(psp_menu_build "${CMAKE_SOURCE_DIR}/build-woplay-menu")
+    target_sources(${TargetBin} PRIVATE gbastation/switch/PauseBridge.cpp gbastation/switch/Controls.cpp)
+    set_source_files_properties(gbastation/switch/PauseBridge.cpp UI/WoPlayPauseScreen.cpp
+        PROPERTIES COMPILE_DEFINITIONS WOPLAY_PSP_MENU)
+    target_link_libraries(${TargetBin} "${psp_menu_build}/psp-menu.o")
+    target_link_options(${TargetBin} PRIVATE "LINKER:-u,__wrap_envGetHeapOverrideAddr"
+        "LINKER:--wrap=envGetHeapOverrideAddr" "LINKER:--wrap=envGetHeapOverrideSize"
+        "LINKER:--wrap=svcStartThread")
+    # The SDK helper declares a cache variable. Seed it even on a clean build
+    # so it cannot replace our PSP-specific session library with the generic SDK.
+    set(WOPLAY_NATIVE_BUILD "${psp_menu_build}/native" CACHE PATH "WoPlay PSP session SDK" FORCE)
+    woplay_link_switch_session(${TargetBin})
 endif()
 
 if(USE_LIBNX)

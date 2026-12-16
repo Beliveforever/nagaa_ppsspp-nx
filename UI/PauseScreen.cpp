@@ -70,6 +70,7 @@
 #endif
 #include "UI/LoadStateConfirmScreen.h"
 #include "UI/GameSettingsScreen.h"
+#include "UI/ControlMappingScreen.h"
 #include "UI/ReportScreen.h"
 #include "UI/CwCheatScreen.h"
 #include "UI/MainScreen.h"
@@ -611,6 +612,91 @@ UI::Margins GamePauseScreen::RootMargins() const {
 	}
 }
 
+#ifdef WOPLAY_SWITCH_MODULE
+namespace {
+
+class WoPlayPauseCard : public UI::Choice {
+public:
+	WoPlayPauseCard(std::string_view label, std::string_view detail, ImageID icon, float weight, float height)
+		: UI::Choice(label, new UI::LinearLayoutParams(0, height, weight)), label_(label), detail_(detail), icon_(icon) {}
+
+	void Draw(UIContext &dc) override {
+		const Bounds box = GetBounds().Inset(1, 1);
+		const bool focused = HasFocus();
+		const auto accent = SwitchUI::Color(111, 226, 250);
+		const auto text = SwitchUI::Color(240, 244, 250, IsEnabled() ? 255 : 100);
+		auto *draw = dc.Draw();
+		draw->DrawRoundRect(box, 15, focused ? accent : SwitchUI::Color(118, 139, 158, 155));
+		const float border = focused ? 2 : 1;
+		draw->DrawRoundRect(box.Inset(border, border), 14, focused ? SwitchUI::Color(13, 29, 38) : SwitchUI::Color(13, 17, 23));
+		const bool compact = detail_.empty();
+		draw->DrawImage(icon_, compact ? box.x + 25 : box.centerX(), box.y + box.h * (compact ? .5f : .30f),
+			compact ? 1.0f : 1.35f, focused ? accent : text, ALIGN_CENTER);
+		const Bounds labelBox = compact ? Bounds(box.x + 36, box.y, box.w - 44, box.h)
+			: Bounds(box.x + 4, box.y + box.h * .49f, box.w - 8, box.h * .27f);
+		dc.SetFontScale(compact ? .8f : .88f, compact ? .8f : .88f);
+		dc.DrawTextRectSqueeze(dc.GetTheme().uiFont, label_, labelBox, text, ALIGN_CENTER);
+		if (!compact) {
+			dc.SetFontScale(.63f, .63f);
+			dc.DrawTextRectSqueeze(dc.GetTheme().uiFont, detail_,
+				Bounds(box.x + 4, box.y + box.h * .74f, box.w - 8, box.h * .20f),
+				SwitchUI::Color(183, 197, 211, IsEnabled() ? 255 : 100), ALIGN_CENTER);
+		}
+		dc.SetFontScale(1, 1);
+	}
+
+private:
+	std::string label_;
+	std::string detail_;
+	ImageID icon_;
+};
+
+}  // namespace
+
+void GamePauseScreen::ShowWoPlayStateSlots(bool saving) {
+	if (NetworkWarnUserIfOnlineAndCantSavestate())
+		return;
+
+	auto pa = GetI18NCategory(I18NCat::PAUSE);
+	std::vector<std::string> labels;
+	std::set<int> hidden;
+	for (int slot = 0; slot < g_Config.iSaveStateSlotCount; ++slot) {
+		const bool occupied = SaveState::HasSaveInSlot(saveStatePrefix_, slot);
+		if (!saving && !occupied)
+			hidden.insert(slot);
+		labels.push_back(std::to_string(slot + 1) + "  ·  " + (occupied ? "已保存" : "空"));
+	}
+	if (hidden.size() == labels.size())
+		return;
+
+	const int current = g_Config.iCurrentStateSlot;
+	auto *picker = new UI::ListPopupScreen(saving ? pa->T("Save State") : pa->T("Load State"), labels,
+		hidden.count(current) ? -1 : current, [this, saving](int slot) {
+			g_Config.iCurrentStateSlot = slot;
+			if (saving) {
+				SaveState::SaveSlot(saveStatePrefix_, slot, &ShowMessageAfterSaveStateAction);
+				FinishNextFrame(DR_BACK);
+				return;
+			}
+			auto load = [this, slot] {
+				CloseAfterStateLoad([this, slot](SaveState::Callback callback) {
+					SaveState::LoadSlot(saveStatePrefix_, slot, callback);
+				});
+			};
+			if (g_Config.bConfirmLoadState) {
+				screenManager()->push(new LoadStateConfirmScreen(saveStatePrefix_, slot, [load](bool ok) {
+					if (ok)
+						load();
+				}));
+			} else {
+				load();
+			}
+		});
+	picker->SetHiddenChoices(hidden);
+	screenManager()->push(picker);
+}
+#endif
+
 void GamePauseScreen::CreateViews() {
 	using namespace UI;
 
@@ -629,9 +715,72 @@ void GamePauseScreen::CreateViews() {
 	auto di = GetI18NCategory(I18NCat::DIALOG);
 	auto co = GetI18NCategory(I18NCat::CONTROLS);
 
+#ifdef WOPLAY_SWITCH_MODULE
+	if (!showNativeTools_) {
+		auto *home = new LinearLayout(ORIENT_VERTICAL);
+		root_ = home;
+		home->SetBG(Drawable(SwitchUI::Color(8, 11, 16, 218)));
+		home->SetPadding(Margins(18, 8, 18, 8));
+		home->SetSpacing(10);
+		const auto game = g_gameInfoCache->GetInfo(nullptr, gamePath_, GameInfoFlags::PARAM_SFO);
+		auto *title = home->Add(new TextView("PSP  ·  " + game->GetTitle(), ALIGN_VCENTER, false,
+			new LinearLayoutParams(FILL_PARENT, 36)));
+		title->SetTextColor(SwitchUI::TEXT);
+		auto *rule = home->Add(new LinearLayout(ORIENT_HORIZONTAL, new LinearLayoutParams(FILL_PARENT, 1)));
+		rule->SetBG(Drawable(SwitchUI::Color(106, 126, 143, 100)));
+		home->Add(new Spacer(new LinearLayoutParams(FILL_PARENT, 0, 1.0f)));
+
+		auto *cards = home->Add(new LinearLayout(ORIENT_HORIZONTAL));
+		cards->SetSpacing(6);
+		auto card = [&](std::string_view label, std::string_view detail, ImageID icon, float weight = 1.0f) {
+			return cards->Add(new WoPlayPauseCard(label, detail, icon, weight, 110));
+		};
+		auto *resume = card("继续游戏", "返回当前游戏", ImageID("I_PLAY"), 1.55f);
+		resume->OnClick.Handle<UIScreen>(this, &UIScreen::OnBack);
+		home->SetDefaultFocusView(resume);
+		const bool statesAllowed = !Achievements::HardcoreModeActive() && NetworkAllowSaveState();
+		auto *save = card("保存", "保存当前进度", ImageID("I_DOWNLOAD"));
+		save->SetEnabled(statesAllowed);
+		save->OnClick.Add([this](UI::EventParams &) { ShowWoPlayStateSlots(true); });
+		bool hasState = false;
+		for (int slot = 0; statesAllowed && !hasState && slot < g_Config.iSaveStateSlotCount; ++slot)
+			hasState = SaveState::HasSaveInSlot(saveStatePrefix_, slot);
+		auto *load = card("读取", "读取存档进度", ImageID("I_FOLDER_OPEN"));
+		load->SetEnabled(hasState);
+		load->OnClick.Add([this](UI::EventParams &) { ShowWoPlayStateSlots(false); });
+		auto *cheats = card("金手指", "管理游戏代码", ImageID("I_CHEAT"));
+		cheats->SetEnabled(g_Config.bEnableCheats && PSP_CoreParameter().fileType != IdentifiedFileType::PPSSPP_GE_DUMP);
+		cheats->OnClick.Add([this](UI::EventParams &) { screenManager()->push(new CwCheatScreen(gamePath_)); });
+		card("画面", "显示布局与效果", ImageID("I_DISPLAY"))->OnClick.Add([this](UI::EventParams &) {
+			screenManager()->push(new DisplayLayoutScreen(gamePath_));
+		});
+		card("按键设置", "控制器映射", ImageID("I_CONTROLLER"))->OnClick.Add([this](UI::EventParams &) {
+			screenManager()->push(new ControlMappingScreen(gamePath_));
+		});
+		card("设置", "模拟器配置", ImageID("I_GEAR"))->OnClick.Handle(this, &GamePauseScreen::OnGameSettings);
+
+		auto *bottom = home->Add(new LinearLayout(ORIENT_HORIZONTAL));
+		bottom->SetSpacing(8);
+		bottom->Add(new Spacer(new LinearLayoutParams(0, 1, 1.5f)));
+		bottom->Add(new WoPlayPauseCard("存档与核心工具", "", ImageID("I_FOLDER_OPEN"), 1.0f, 34))
+			->OnClick.Add([this](UI::EventParams &) {
+				showNativeTools_ = true;
+				RecreateViews();
+			});
+		bottom->Add(new WoPlayPauseCard("退出游戏", "", ImageID("I_STOP"), 1.0f, 34))
+			->OnClick.Handle(this, &GamePauseScreen::OnExit);
+		bottom->Add(new Spacer(new LinearLayoutParams(0, 1, 1.5f)));
+		home->Add(new Spacer(new LinearLayoutParams(FILL_PARENT, 0, 1.0f)));
+		auto *hint = home->Add(new TextView("Ⓐ 选择    Ⓑ 返回游戏", ALIGN_RIGHT | ALIGN_VCENTER, false,
+			new LinearLayoutParams(FILL_PARENT, 22)));
+		hint->SetTextColor(SwitchUI::TEXT);
+		return;
+	}
+#endif
 #if defined(PPSSPP_SWITCH_SDL_LAUNCHER)
 	auto *frame = new LinearLayout(ORIENT_VERTICAL);
-	frame->SetSpacing(12);
+	frame->SetSpacing(16);
+	frame->SetBG(UI::Drawable(SwitchUI::PANEL));
 	root_ = frame;
 	const auto info = g_gameInfoCache->GetInfo(nullptr, gamePath_, GameInfoFlags::PARAM_SFO);
 	frame->Add(SwitchUI::Header(gamePath_, info->GetTitle(), GPUBackendToString((GPUBackend)g_Config.iGPUBackend), true,
@@ -1158,13 +1307,18 @@ void ConfirmAndStopGame(ScreenManager *screenManager) {
 
 void GamePauseScreen::OnExit(UI::EventParams &e) {
 	std::string confirmExitMessage = GetConfirmExitMessage();
+#ifdef WOPLAY_SWITCH_MODULE
+	const bool exitEmulator = true;
+#else
+	const bool exitEmulator = g_Config.bPauseMenuExitsEmulator;
+#endif
 
 	if (!confirmExitMessage.empty()) {
 		auto di = GetI18NCategory(I18NCat::DIALOG);
 		std::string_view title = di->T("Are you sure you want to exit?");
-		screenManager()->push(new UI::MessagePopupScreen(title, confirmExitMessage, di->T("Exit"), di->T("Cancel"), [this](bool result) {
+		screenManager()->push(new UI::MessagePopupScreen(title, confirmExitMessage, di->T("Exit"), di->T("Cancel"), [this, exitEmulator](bool result) {
 			if (result) {
-				if (g_Config.bPauseMenuExitsEmulator) {
+				if (exitEmulator) {
 					System_ExitApp();
 				} else {
 					FinishNextFrame(DR_OK);  // exit game
@@ -1172,7 +1326,7 @@ void GamePauseScreen::OnExit(UI::EventParams &e) {
 			}
 		}));
 	} else {
-		if (g_Config.bPauseMenuExitsEmulator) {
+		if (exitEmulator) {
 			System_ExitApp();
 		} else {
 			TriggerFinish(DR_OK);

@@ -91,6 +91,10 @@ private:
 	bool lastDNSConfigLoaded_ = false;
 
 	bool bootPending_ = false;
+#ifdef WOPLAY_SWITCH_MODULE
+	void ShowWoPlayStateSlots(bool saving);
+	bool showNativeTools_ = false;
+#endif
 
 #if PPSSPP_PLATFORM(SWITCH)
 	bool frameGenerationEnabled_ = false;

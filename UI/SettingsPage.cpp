@@ -164,11 +164,16 @@ SettingItem &SettingsPage::Setting(float *value) {
 }
 
 SettingItem &SettingsPage::Setting(std::string *value, std::vector<std::string> names, std::vector<std::string> values) {
-	_dbg_assert_(values.empty() || values.size() == names.size());
 	const ConfigSettingInfo &info = InfoFor(value);
-	SettingItem &item = Add(SettingType::StringChoice, LabelText(info));
-	item.ptr = value;
+	SettingItem &item = StringChoice(value, LabelText(info), std::move(names), std::move(values));
 	item.configOnChanged = info.onChanged;
+	return item;
+}
+
+SettingItem &SettingsPage::StringChoice(std::string *value, SettingText text, std::vector<std::string> names, std::vector<std::string> values) {
+	_dbg_assert_(values.empty() || values.size() == names.size());
+	SettingItem &item = Add(SettingType::StringChoice, text);
+	item.ptr = value;
 	item.choiceNames = std::move(names);
 	item.choiceValues = std::move(values);
 	return item;

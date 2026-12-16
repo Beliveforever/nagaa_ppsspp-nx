@@ -1,0 +1,73 @@
+{
+  "id": "ppsspp",
+  "name": "PPSSPP",
+  "nro": "woplay-ppsspp.nro",
+  "settings": "../../config/cores/ppsspp/settings.json",
+  "system_dir": "ppsspp",
+  "is_libretro": false,
+  "systems": [
+    {
+      "slug": "psp",
+      "title": "PlayStation Portable",
+      "short_title": "PSP",
+      "extensions": [
+        ".iso",
+        ".cso",
+        ".pbp",
+        ".chd",
+        ".elf",
+        ".prx"
+      ],
+      "disc_based": true,
+      "naming": "redump",
+      "games_file": "psp.dat",
+      "retroachievements_id": 41,
+      "colors": {
+        "start": "E65FC8",
+        "end": "7A6FE6",
+        "start_dark": "A84490",
+        "end_dark": "574FA8"
+      }
+    }
+  ],
+  "achievements": false,
+  "version": "1.1.11",
+  "profileStorageVersion": 1,
+  "hostSessionVersion": 1,
+  "stateExtensions": [
+    ".ppst"
+  ],
+  "packagePlatform": "switch",
+  "displayPresetOptions": [
+    "Graphics/InternalResolution",
+    "Graphics/MultiSampleLevel",
+    "Graphics/VerticalSync",
+    "Graphics/LowLatencyPresent",
+    "Graphics/InflightFrames",
+    "Graphics/FrameSkip",
+    "Graphics/AutoFrameSkip",
+    "Graphics/RenderDuplicateFrames",
+    "Graphics/TextureFiltering",
+    "Graphics/Smart2DTexFiltering",
+    "Graphics/AnisotropyLevel",
+    "Graphics/SwitchFrameGeneration",
+    "Graphics/SwitchFrameGenerationPerformance",
+    "Graphics/PrecompilePipelinesOnBoot",
+    "Graphics/TexScalingLevel",
+    "Graphics/TexScalingType",
+    "Graphics/TexDeposterize",
+    "Graphics/ReplaceTextures",
+    "Graphics/ReplacementTextureLoadSpeed",
+    "Graphics/SkipBufferEffects",
+    "Graphics/SkipGPUReadbackMode",
+    "Graphics/BloomHack",
+    "Graphics/DepthRasterMode",
+    "overlayLayer",
+    "overlayEnabled",
+    "overlayPath",
+    "filter",
+    "shaderEnabled",
+    "shaderPreset",
+    "shaderParameters"
+  ]
+}

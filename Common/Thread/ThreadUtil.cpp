@@ -17,6 +17,7 @@
 // TODO: Many other platforms also support TLS, in fact probably nearly all that we support
 // these days.
 
+#include <atomic>
 #include <cstring>
 #include <cstdint>
 
@@ -54,12 +55,69 @@ void RegisterAttachDetach(AttachDetachFunc attach, AttachDetachFunc detach) {
 }
 
 #if PPSSPP_PLATFORM(SWITCH)
+#ifdef WOPLAY_SWITCH_MODULE
+static std::atomic<u32> childMask{0};
+
+// libnx and driver helpers can start before a PPSSPP thread role is assigned.
+// Keep inherited system-core affinity out of the game without widening explicit
+// application-core pins. Never fail a thread start if affinity is unavailable.
+extern "C" Result __real_svcStartThread(Handle handle);
+extern "C" Result __wrap_svcStartThread(Handle handle) {
+	const u32 allowed = childMask.load(std::memory_order_relaxed);
+	if (allowed) {
+		s32 preferred = -1;
+		uint64_t inherited = 0;
+		if (R_SUCCEEDED(svcGetThreadCoreMask(&preferred, &inherited, handle)) && (inherited & ~uint64_t(allowed))) {
+			u32 mask = inherited & allowed;
+			if (!mask)
+				mask = allowed;
+			if (preferred < 0 || preferred >= 32 || !(mask & (1u << preferred)))
+				preferred = -1;
+			if (R_FAILED(svcSetThreadCoreMask(handle, preferred, mask)))
+				svcSetThreadCoreMask(handle, __builtin_ctz(mask), mask);
+		}
+	}
+	return __real_svcStartThread(handle);
+}
+
+static Result SetSwitchAffinity(int ideal, u32 mask) {
+	Result rc = svcSetThreadCoreMask(CUR_THREAD_HANDLE, ideal, mask);
+	if (R_FAILED(rc)) {
+		const Handle self = threadGetCurHandle();
+		if (self && self != CUR_THREAD_HANDLE)
+			rc = svcSetThreadCoreMask(self, ideal, mask);
+	}
+	return rc;
+}
+#endif
+
 static uint32_t SwitchProcessCoreMask() {
+#ifdef WOPLAY_SWITCH_MODULE
+	static const u32 allowed = []() -> u32 {
+		// Resolve process capabilities independently of the HBL thread's pin.
+		uint64_t mask = 0;
+		for (Handle process : {Handle(CUR_PROCESS_HANDLE), envGetOwnProcessHandle()}) {
+			if (process && R_SUCCEEDED(svcGetInfo(&mask, InfoType_CoreMask, process, 0)) && (mask & 7))
+				return mask & 7;
+		}
+		// Prefer wider masks. Numeric countdown would accept 0b100 before 0b011.
+		for (u32 candidate : {7u, 3u, 5u, 6u, 1u, 2u, 4u}) {
+			if (R_SUCCEEDED(SetSwitchAffinity(__builtin_ctz(candidate), candidate)))
+				return candidate;
+		}
+		s32 ideal;
+		if (R_SUCCEEDED(svcGetThreadCoreMask(&ideal, &mask, CUR_THREAD_HANDLE)) && mask)
+			return (mask & 7) ? mask & 7 : mask;
+		return 1U << svcGetCurrentProcessorNumber();
+	}();
+	return allowed;
+#else
 	uint64_t coreMask = 0;
 	if (R_SUCCEEDED(svcGetInfo(&coreMask, InfoType_CoreMask, CUR_PROCESS_HANDLE, 0)) && coreMask) {
 		return (uint32_t)coreMask;
 	}
 	return 1;
+#endif
 }
 
 static int SwitchCoreAt(uint32_t mask, int index) {
@@ -86,7 +144,7 @@ static uint32_t SwitchThreeCoreMask(uint32_t processMask) {
 	return mask;
 }
 
-#if defined(__SWITCH2__)
+#if defined(__SWITCH2__) || defined(WOPLAY_SWITCH_MODULE)
 // The lowest priority the process may use: kaiHEN's host title refuses the Switch's 63.
 static int SwitchLowestPriority() {
 	static const int lowest = [] {
@@ -98,6 +156,66 @@ static int SwitchLowestPriority() {
 	return lowest;
 }
 #endif
+#endif
+
+#ifdef WOPLAY_SWITCH_MODULE
+// Measure time charged to this thread, not system-wide load from an overlay.
+// Stop after three windows. No extra sampler thread or per-frame SVC calls.
+void WoPlaySampleThreadCPU(const char *role) {
+	struct Sample {
+		u64 start = 0;
+		uint64_t ticks[4]{};
+		unsigned count = 0;
+		unsigned iterations = 0;
+	};
+	static thread_local Sample sample;
+	if (sample.count >= 3 || !GenericLogEnabled(Log::System, LogLevel::LINFO))
+		return;
+	++sample.iterations;
+	const u64 now = armGetSystemTick();
+	const u64 elapsed = now - sample.start;
+	if (sample.start && elapsed < 5 * armGetSystemTickFreq())
+		return;
+	const auto type = hosversionAtLeast(13, 0, 0) ? InfoType_ThreadTickCount : InfoType_ThreadTickCountDeprecated;
+	unsigned usage[4]{};
+	bool advanced = false;
+	for (unsigned core = 0; core < 4; ++core) {
+		uint64_t ticks;
+		const Result rc = svcGetInfo(&ticks, type, threadGetCurHandle(), core);
+		if (R_FAILED(rc)) {
+			INFO_LOG(Log::System, "CPU sample %s unavailable rc=%#x", role, rc);
+			sample.count = 3;
+			return;
+		}
+		if (sample.start && ticks > sample.ticks[core]) {
+			advanced = true;
+			usage[core] = (unsigned)((ticks - sample.ticks[core]) * 100 / elapsed);
+		}
+		sample.ticks[core] = ticks;
+	}
+	if (sample.start) {
+		++sample.count;
+		const double rate = double(sample.iterations) * armGetSystemTickFreq() / elapsed;
+		if (advanced) {
+			INFO_LOG(Log::System, "CPU sample %s: core0=%u%% core1=%u%% core2=%u%% core3=%u%% iterations/s=%.1f",
+				role, usage[0], usage[1], usage[2], usage[3], rate);
+		} else {
+			// Some emulators return success with a constant zero tick counter.
+			INFO_LOG(Log::System, "CPU sample %s: no tick data, current=%d iterations/s=%.1f",
+				role, svcGetCurrentProcessorNumber(), rate);
+		}
+	}
+	sample.iterations = 0;
+	sample.start = now;
+}
+
+void WoPlayLogThreadAffinity(const char *role) {
+	uint64_t mask = 0;
+	s32 ideal = -1;
+	const Result rc = svcGetThreadCoreMask(&ideal, &mask, CUR_THREAD_HANDLE);
+	INFO_LOG(Log::System, "Switch affinity %s: allowed=%#x mask=%#llx ideal=%d current=%d rc=%#x",
+		role, SwitchProcessCoreMask(), (unsigned long long)mask, ideal, svcGetCurrentProcessorNumber(), rc);
+}
 #endif
 
 void SetCurrentThreadAffinity(ThreadAffinityRole role) {
@@ -175,12 +293,25 @@ void SetCurrentThreadAffinity(ThreadAffinityRole role) {
 		affinityMask = processMask;
 		idealCore = -1;
 	}
+#ifdef WOPLAY_SWITCH_MODULE
+	if (role == ThreadAffinityRole::PROCESS)
+		childMask.store(processMask, std::memory_order_relaxed);
+	const Result rc = SetSwitchAffinity(idealCore, affinityMask);
+	if (R_FAILED(rc)) {
+		const Result fallback = SetSwitchAffinity(__builtin_ctz(processMask), processMask);
+		WARN_LOG(Log::System, "CPU affinity role=%d requested=%#x rc=%#x fallback=%#x rc=%#x",
+			(int)role, affinityMask, rc, processMask, fallback);
+		if (R_FAILED(fallback))
+			return;
+	}
+#else
 	if (R_FAILED(svcSetThreadCoreMask(CUR_THREAD_HANDLE, idealCore, affinityMask))) {
 		svcSetThreadCoreMask(CUR_THREAD_HANDLE, -1, processMask);
 		return;
 	}
+#endif
 	if (priority >= 0) {
-#if defined(__SWITCH2__)
+#if defined(__SWITCH2__) || defined(WOPLAY_SWITCH_MODULE)
 		priority = priority > SwitchLowestPriority() ? SwitchLowestPriority() : priority;
 #endif
 		svcSetThreadPriority(CUR_THREAD_HANDLE, priority);

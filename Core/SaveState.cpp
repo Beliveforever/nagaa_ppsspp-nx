@@ -41,6 +41,9 @@
 #include "Common/TimeUtil.h"
 
 #include "Core/SaveState.h"
+#ifdef WOPLAY_SWITCH_MODULE
+#include "native_game.h"
+#endif
 #include "Core/Config.h"
 #include "Core/Core.h"
 #include "Core/CoreTiming.h"
@@ -750,7 +753,14 @@ int g_screenshotFailures;
 
 		// Savestate thumbnails don't need to be bigger.
 		constexpr int maxResMultiplier = 2;
-		ScheduleScreenshot(path, ScreenshotFormat::JPG, ScreenshotType::Display, maxResMultiplier, [path](ScreenshotResult result) {
+#ifdef WOPLAY_SWITCH_MODULE
+		// The display VFB may no longer be bound while the PSP is paused.
+		// WoPlay closes its overlay before queuing the state.
+		constexpr auto source = ScreenshotType::Output;
+#else
+		constexpr auto source = ScreenshotType::Display;
+#endif
+		ScheduleScreenshot(path, ScreenshotFormat::JPG, source, maxResMultiplier, [path](ScreenshotResult result) {
 			switch (result) {
 			case ScreenshotResult::ScreenshotNotPossible:
 				// Try again soon, for a short while.
@@ -777,6 +787,12 @@ int g_screenshotFailures;
 
 		Path fn = GenerateSaveSlotPath(gamePrefix, slot, STATE_EXTENSION);
 		// A save that hasn't been written yet will be by the time the load reads the file.
+#ifdef WOPLAY_SWITCH_MODULE
+		if (!File::Exists(fn) && !IsSavePending(fn) && slot >= 0) {
+			const char *legacy = wo_legacy_state(slot);
+			if (*legacy) fn = Path(legacy);
+		}
+#endif
 		if (!fn.empty() && !File::Exists(fn) && !IsSavePending(fn)) {
 			if (callback) {
 				auto sc = GetI18NCategory(I18NCat::SCREEN);
@@ -947,6 +963,9 @@ int g_screenshotFailures;
 	}
 
 	bool HasSaveInSlot(std::string_view gamePrefix, int slot) {
+#ifdef WOPLAY_SWITCH_MODULE
+		if (slot >= 0 && *wo_legacy_state(slot)) return true;
+#endif
 		return SaveStateFileExists(gamePrefix, slot, STATE_EXTENSION);
 	}
 
@@ -1047,6 +1066,10 @@ int g_screenshotFailures;
 			return "";
 		}
 		time_t t = iter->second;
+#ifdef WOPLAY_SWITCH_MODULE
+		if (t <= 0)  // Some SD filesystem drivers don't report a modification time.
+			return "";
+#endif
 		tm time;
 		localtime_r((time_t*)&t, &time);
 		char buf[256];
@@ -1389,6 +1412,24 @@ int g_screenshotFailures;
 			op.read = std::make_shared<PendingRead>();
 			RunOnWorker([read = op.read, path = op.path]() {
 				u8 *buffer = nullptr;
+#ifdef WOPLAY_SWITCH_MODULE
+				if (path.GetFilename() == "state.bin" || path.GetFileExtension() == ".state") {
+					// Old libretro snapshots contain the serialized payload without a PPST header.
+					read->error = CChunkFileReader::ERROR_BAD_FILE;
+					FILE *file = File::OpenCFile(path, "rb");
+					if (file) {
+						const auto size = File::GetFileSize(file);
+						if (size && size <= 256U * 1024 * 1024) {
+							buffer = static_cast<u8 *>(malloc(size));
+							if (buffer && fread(buffer, 1, size, file) == size) {
+								read->size = size;
+								read->error = CChunkFileReader::ERROR_NONE;
+							}
+						}
+						fclose(file);
+					}
+				} else
+#endif
 				read->error = CChunkFileReader::LoadFile(path, &read->gitVersion, buffer, read->size);
 				read->buffer.reset(buffer);
 				if (read->error == CChunkFileReader::ERROR_NONE) {

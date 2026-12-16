@@ -96,6 +96,7 @@ private:
 	void OnDevTools(UI::EventParams &params);
 	void OpenChat(bool focus);
 
+	void OpenPauseMenu();
 	void HandleFlip();
 	void ProcessGameBoot(const Path &filename);
 	bool bootAllowStorage(const Path &filename);

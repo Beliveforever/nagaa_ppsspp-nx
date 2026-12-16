@@ -107,13 +107,19 @@ bool GPU_Vulkan::IsLoadingShaderCache() const {
 }
 
 void GPU_Vulkan::LoadCache(const Path &filename) {
+#ifdef WOPLAY_SWITCH_MODULE
+	// NVK retains its on-disk shader binaries. PPSSPP's optional pipeline recipe cache
+	// recompiles all previously encountered variants and can delay boot substantially.
+	if (!g_Config.bWoPlayPrecompilePipelines)
+		return;
+#endif
 	_dbg_assert_(draw_);
 	if (!g_Config.bShaderCache) {
 		WARN_LOG(Log::G3D, "Shader cache disabled. Not loading.");
 		return;
 	}
 
-	// Actually precompiled by IsReady() since we're single-threaded.
+	const double start = time_now_d();
 	FILE *f = File::OpenCFile(filename, "rb");
 	if (!f)
 		return;
@@ -150,11 +156,17 @@ void GPU_Vulkan::LoadCache(const Path &filename) {
 		// Bad cache file for this GPU/Driver/etc. Delete it.
 		File::Delete(filename);
 	} else {
-		INFO_LOG(Log::G3D, "Loaded Vulkan pipeline cache.");
+		INFO_LOG(Log::G3D, "Read Vulkan shader and pipeline cache in %.1f ms.", (time_now_d() - start) * 1000.0);
 	}
 }
 
 void GPU_Vulkan::SaveCache(const Path &filename) {
+#ifdef WOPLAY_SWITCH_MODULE
+	// NVK retains its on-disk shader binaries. PPSSPP's optional pipeline recipe cache
+	// recompiles all previously encountered variants and can delay boot substantially.
+	if (!g_Config.bWoPlayPrecompilePipelines)
+		return;
+#endif
 	if (!g_Config.bShaderCache) {
 		INFO_LOG(Log::G3D, "Shader cache disabled. Not saving.");
 		return;

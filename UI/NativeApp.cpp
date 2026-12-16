@@ -106,6 +106,9 @@
 #include "Core/CmdLine.h"
 #include "Core/ControlMapper.h"
 #include "Core/Config.h"
+#ifdef WOPLAY_SWITCH_MODULE
+#include "native_game.h"
+#endif
 #include "Core/ConfigValues.h"
 #include "Core/Core.h"
 #include "Core/Debugger/Breakpoints.h"
@@ -790,7 +793,11 @@ void NativeInit(int argc, const char *argv[], const CommandLineOptions &cmdLineO
 #elif PPSSPP_PLATFORM(MAC)
 	g_Config.memStickDirectory = DarwinFileSystemServices::appropriateMemoryStickDirectoryToUse();
 #elif PPSSPP_PLATFORM(SWITCH)
+#ifdef WOPLAY_SWITCH_MODULE
+	g_Config.memStickDirectory = Path(wo_save_dir());
+#else
 	g_Config.memStickDirectory = g_Config.internalDataDirectory;
+#endif
 #elif PPSSPP_PLATFORM(WINDOWS)
 	// ...
 #else
@@ -831,6 +838,10 @@ void NativeInit(int argc, const char *argv[], const CommandLineOptions &cmdLineO
 	// Note that if we don't have storage permission here, loading the config will
 	// fail and it will be set to the default. Later, we load again when we get permission.
 	g_Config.Load(cmdLineOptions.configFilename.c_str(), cmdLineOptions.controlsConfigFilename.c_str());
+#ifdef WOPLAY_SWITCH_MODULE
+	g_Config.ApplyWoPlayOptions();
+	g_Config.iGPUBackend = (int)GPUBackend::VULKAN;
+#endif
 	System_Notify(SystemNotification::CONFIG_LOADED);
 
 	// Apply parsed command line options to config.
@@ -1567,10 +1578,14 @@ void NativeFrame(GraphicsContext *graphicsContext) {
 		}
 
 		// All actual rendering (and also emulation) happens in this render() call.
+#ifdef WOPLAY_SWITCH_MODULE
+		renderFlags = g_screenManager->Render([]() {});
+#else
 		renderFlags = g_screenManager->Render([]() {
 			runImDebugger(g_draw);
 		});
 		renderImDebugger(g_draw);
+#endif
 		int cursorX, cursorY, cursorW, cursorH;
 		if (IsVREnabled() && GetVRMouseCursorRect(&cursorX, &cursorY, &cursorW, &cursorH)) {
 			UIContext *uiContext = g_screenManager->getUIContext();

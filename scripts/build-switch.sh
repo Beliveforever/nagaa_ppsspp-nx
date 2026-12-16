@@ -7,6 +7,9 @@ export PATH="/usr/bin:/bin:${PATH:-}"
 ROOT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)"
 DEPS_DIR="$ROOT_DIR/build-switch-deps"
 BUILD_DIR="$ROOT_DIR/build-switch-release"
+if [[ "${WOPLAY_SWITCH_MODULE:-OFF}" == ON ]]; then
+	BUILD_DIR="$ROOT_DIR/build-woplay-switch"
+fi
 DIST_DIR="$ROOT_DIR/dist"
 SDL_SOURCE_DIR="$DEPS_DIR/sdl-src"
 SDL_BUILD_DIR="$DEPS_DIR/sdl-build"
@@ -68,10 +71,10 @@ for candidate in "${UAM_PYTHON:-}" "${PYTHON:-}" python3 python /clangarm64/bin/
 		break
 	fi
 done
-[[ -n "$UAM_HOST_PYTHON" ]] || { echo "Deko3D requires host Python with Mako. Install python-mako or set UAM_PYTHON." >&2; exit 1; }
+[[ "${WOPLAY_SWITCH_MODULE:-OFF}" == ON || -n "$UAM_HOST_PYTHON" ]] || { echo "Deko3D requires host Python with Mako. Install python-mako or set UAM_PYTHON." >&2; exit 1; }
 
 JOBS="${JOBS:-16}"
-SWITCH_RELEASE_VERSION="${PPSSPP_SWITCH_RELEASE_VERSION:-1.1.2}"
+SWITCH_RELEASE_VERSION="${PPSSPP_SWITCH_RELEASE_VERSION:-1.1.11}"
 
 case "$JOBS" in
 	''|*[!0-9]*) echo "JOBS must be a positive integer" >&2; exit 2 ;;
@@ -88,17 +91,27 @@ done
 
 [[ -f "$DEVKITPRO/cmake/Switch.cmake" ]] || { echo "Missing devkitPro Switch toolchain" >&2; exit 1; }
 [[ -f "$MESA_PREFIX/lib/cmake/Vulkan/VulkanConfig.cmake" ]] || { echo "Set SWITCH_MESA_SDK to mesa-26.2.7-switch-unified-horizon-sdk.zip, or SWITCH_MESA_PREFIX to its extracted portlibs/switch directory" >&2; exit 1; }
-grep -Fq "Vulkan_VERSION \"$MESA_VERSION\"" "$MESA_PREFIX/lib/cmake/Vulkan/VulkanConfig.cmake" || { echo "Mesa SDK $MESA_VERSION is required" >&2; exit 1; }
-
+if [[ "${WOPLAY_LOCAL_MESA:-0}" == 1 ]]; then
+	MESA_BUILD_ID="$(sha256sum "$MESA_PREFIX/lib/libvulkan.a" "$MESA_PREFIX/lib/libEGL.a" | sha256sum | cut -d' ' -f1)"
+else
+	grep -Fq "Vulkan_VERSION \"$MESA_VERSION\"" "$MESA_PREFIX/lib/cmake/Vulkan/VulkanConfig.cmake" || { echo "Mesa SDK $MESA_VERSION is required" >&2; exit 1; }
+	MESA_BUILD_ID="$MESA_SDK_SHA256"
+fi
 mkdir -p "$DEPS_DIR" "$DIST_DIR"
 
 SDL_PATCH="$ROOT_DIR/SDL/switch-vulkan-window.patch"
 SDL_PATCH_SUM="$(sha256sum "$SDL_PATCH" | cut -d' ' -f1)"
-SDL_STAMP="$SDL_RECIPE_VERSION $SDL_REVISION $SDL_PATCH_SUM $MESA_SDK_SHA256"
+SDL_STAMP="$SDL_RECIPE_VERSION $SDL_REVISION $SDL_PATCH_SUM $MESA_BUILD_ID"
 if [[ ! -f "$SDL_PREFIX/.ppsspp-switch-sdl" ]] || [[ "$(<"$SDL_PREFIX/.ppsspp-switch-sdl")" != "$SDL_STAMP" ]]; then
 	remove_build_dirs "$SDL_SOURCE_DIR" "$SDL_BUILD_DIR" "$SDL_PREFIX"
-	git clone --no-checkout "$SDL_REPOSITORY" "$SDL_SOURCE_DIR"
-	git -C "$SDL_SOURCE_DIR" checkout --detach "$SDL_REVISION"
+	if [[ -n "${SWITCH_SDL_SOURCE_ARCHIVE:-}" ]]; then
+		git init "$SDL_SOURCE_DIR"
+		tar -xzf "$SWITCH_SDL_SOURCE_ARCHIVE" --strip-components=1 -C "$SDL_SOURCE_DIR"
+	else
+		git init "$SDL_SOURCE_DIR"
+		git -C "$SDL_SOURCE_DIR" fetch --depth 1 "$SDL_REPOSITORY" "$SDL_REVISION"
+		git -C "$SDL_SOURCE_DIR" checkout --detach "$SDL_REVISION"
+	fi
 	git -C "$SDL_SOURCE_DIR" apply "$SDL_PATCH"
 	cmake -S "$SDL_SOURCE_DIR" -B "$SDL_BUILD_DIR" -G Ninja \
 		-DCMAKE_TOOLCHAIN_FILE="$DEVKITPRO/cmake/Switch.cmake" \
@@ -123,6 +136,9 @@ FFMPEG_STAMP="$FFMPEG_RECIPE_VERSION $FFMPEG_REVISION"
 if [[ ! -f "$FFMPEG_PREFIX/.ppsspp-switch-ffmpeg" ]] || [[ "$(<"$FFMPEG_PREFIX/.ppsspp-switch-ffmpeg")" != "$FFMPEG_STAMP" ]]; then
 	remove_build_dirs "$FFMPEG_SOURCE_DIR" "$FFMPEG_BUILD_DIR" "$FFMPEG_PREFIX"
 	mkdir -p "$FFMPEG_SOURCE_DIR" "$FFMPEG_BUILD_DIR" "$FFMPEG_PREFIX"
+	if [[ -n "${SWITCH_FFMPEG_SOURCE_ARCHIVE:-}" ]]; then
+		tar -xzf "$SWITCH_FFMPEG_SOURCE_ARCHIVE" --strip-components=1 -C "$FFMPEG_SOURCE_DIR"
+	else
 	FFMPEG_GIT_DIR="$DEPS_DIR/ffmpeg-git"
 	if [[ ! -d "$FFMPEG_GIT_DIR" ]]; then
 		git init --bare "$FFMPEG_GIT_DIR"
@@ -131,6 +147,7 @@ if [[ ! -f "$FFMPEG_PREFIX/.ppsspp-switch-ffmpeg" ]] || [[ "$(<"$FFMPEG_PREFIX/.
 		git --git-dir="$FFMPEG_GIT_DIR" fetch --depth 1 "$FFMPEG_REPOSITORY" "$FFMPEG_REVISION"
 	fi
 	git --git-dir="$FFMPEG_GIT_DIR" archive "$FFMPEG_REVISION" | tar -xf - -C "$FFMPEG_SOURCE_DIR"
+	fi
 	(
 		cd "$FFMPEG_BUILD_DIR"
 		"$FFMPEG_SOURCE_DIR/configure" \
@@ -209,7 +226,24 @@ fi
 make -C "$ROOT_DIR/Switch/forwarder" clean
 make -C "$ROOT_DIR/Switch/forwarder" -j"$JOBS" VERSION="$SWITCH_RELEASE_VERSION"
 
-cmake -S "$ROOT_DIR" -B "$BUILD_DIR" -G Ninja \
+source_overrides=()
+for dependency in libsmb2 libusbhsfs; do
+	if [[ -f "$DEPS_DIR/$dependency/CMakeLists.txt" ]]; then
+		source_overrides+=("-DFETCHCONTENT_SOURCE_DIR_${dependency^^}=$DEPS_DIR/$dependency")
+	fi
+done
+if [[ "${WOPLAY_SWITCH_MODULE:-OFF}" == ON ]]; then
+	menu_build="$ROOT_DIR/build-woplay-menu"
+	menu_args=()
+	if [[ -n "${VULKAN_SDK:-}" ]] && command -v cygpath >/dev/null; then
+		menu_args+=("-DGLSLC=$(cygpath -u "$VULKAN_SDK")/Bin/glslc.exe")
+	fi
+	cmake -S "$ROOT_DIR/gbastation/switch" -B "$menu_build" -G Ninja \
+		-DCMAKE_TOOLCHAIN_FILE="$DEVKITPRO/cmake/Switch.cmake" -DCMAKE_BUILD_TYPE=Release "${menu_args[@]}"
+	cmake --build "$menu_build" --target psp_menu --parallel "$JOBS"
+fi
+
+cmake -S "$ROOT_DIR" -B "$BUILD_DIR" -G Ninja "${source_overrides[@]}" \
 	-U'OPENGL_*' -U'_OPENGL_*' -U'Vulkan_*' -U'_VULKAN_SWITCH_*' \
 	-DCMAKE_TOOLCHAIN_FILE="$DEVKITPRO/cmake/Switch.cmake" \
 	-DCMAKE_BUILD_TYPE=Release \
@@ -221,6 +255,7 @@ cmake -S "$ROOT_DIR" -B "$BUILD_DIR" -G Ninja \
 	-DPPSSPP_SWITCH_RELEASE_VERSION="$SWITCH_RELEASE_VERSION" \
 	-DUSE_LIBNX=ON \
 	-DUAM_PYTHON="$UAM_HOST_PYTHON" \
+	-DWOPLAY_SWITCH_MODULE="${WOPLAY_SWITCH_MODULE:-OFF}" -DWOPLAY_EDEN_TEST=OFF \
 	-DSWITCH_ENABLE_LTO=ON \
 	-DSWITCH_LTO_JOBS="$JOBS" \
 	-DUSE_FFMPEG=ON \
@@ -247,7 +282,11 @@ PPSSPP_SHA256="$(sha256sum "$DIST_DIR/PPSSPP.nro" | cut -d' ' -f1)"
 	echo "frontend=sdl"
 	echo "source=$SOURCE_REVISION"
 	echo "source_state=$SOURCE_STATE"
-	echo "mesa=$MESA_VERSION archive_sha256=$MESA_SDK_SHA256"
+	if [[ "${WOPLAY_LOCAL_MESA:-0}" == 1 ]]; then
+		echo "local_mesa_build=$MESA_BUILD_ID"
+	else
+		echo "mesa=$MESA_VERSION archive_sha256=$MESA_SDK_SHA256"
+	fi
 	echo "sdl=$SDL_REVISION patch=$SDL_PATCH_SUM"
 	echo "ffmpeg=$FFMPEG_REVISION"
 	echo "compiler=$(aarch64-none-elf-gcc -dumpfullversion)"
