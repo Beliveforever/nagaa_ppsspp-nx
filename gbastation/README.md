@@ -10,6 +10,12 @@ The first game launch copies standard PSP data from the player's former per-game
 
 The native WoPlay session host and Windows libretro host must include their `WOPLAY_PSP_MEMSTICK` hooks when rebuilding this core.
 
+## Shared CWCheat database
+
+Both hosts look for a plain-text CWCheat database at `system/psp/cheat.db` relative to the WoPlay data root. Use `_S UCJS-10041` or `_S UCJS10041` sections matching the game’s DISC_ID. Database switches start off even for `_C1`. The menu keeps local codes and skips database entries with the same instructions. Switch users also turn on the master cheat switch in the pause menu.
+
+Each player's selection is stored in `system/ppsspp/<profileId>/memstick/PSP/Cheats/<discId>.woplay`. The database and custom codes stay separate. Local Switch codes still use the adjacent `.ini` file. Windows keeps the selected custom cheat file and its existing per-player switches. Reopen the game after replacing the database. An offset index for large databases is cached under `system/ppsspp/cache/` and can be deleted safely.
+
 ## Switch
 
 Use the layout with GBAStationEX, mesa-switch, woplay-mgba, woplay-snes9x and woplay-azahar-rf next to this repository. Install the Switch dependencies in [the Switch build guide](../docs/switch.md) and make glslc available on PATH or through VULKAN_SDK. From the repository root in MSYS2, run

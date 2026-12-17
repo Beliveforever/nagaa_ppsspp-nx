@@ -46,6 +46,9 @@ def package(runtime, build, output):
     for tab in settings["tabs"]:
         for section in tab["sections"]:
             options = section["options"]
+            for option in options:
+                if option["key"] == "remember_cheat_switches":
+                    option["default"] = "enabled"
             keys = {option["key"] for option in options}
             if "fast_forward_speed" in keys:
                 options[:] = [o for o in options if o["key"] not in {
