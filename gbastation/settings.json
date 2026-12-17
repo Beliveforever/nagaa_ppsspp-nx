@@ -774,6 +774,48 @@
                   "label": "开启"
                 }
               ]
+            },
+            {
+              "key": "psp.layout.mode",
+              "label": "画面模式",
+              "type": "enum",
+              "default": "fit",
+              "editor_only": true,
+              "choices": [
+                {
+                  "value": "fit",
+                  "label": "保持比例"
+                },
+                {
+                  "value": "fill",
+                  "label": "填充"
+                },
+                {
+                  "value": "integer",
+                  "label": "整数倍"
+                },
+                {
+                  "value": "custom",
+                  "label": "自定义"
+                }
+              ]
+            },
+            {
+              "key": "psp.layout.integer",
+              "label": "整数倍缩放倍率",
+              "type": "int",
+              "default": 0,
+              "min": 0,
+              "max": 8,
+              "step": 1,
+              "editor_only": true
+            },
+            {
+              "key": "psp.layout.customFrame",
+              "label": "自定义画面设置",
+              "type": "string",
+              "default": "{}",
+              "editor_only": true
             }
           ]
         }
@@ -1350,6 +1392,24 @@
               ],
               "default": "@native",
               "menu_stepper": true
+            },
+            {
+              "key": "ppsspp_game_font",
+              "label": "游戏字体",
+              "type": "enum",
+              "default": "ppsspp",
+              "restart": true,
+              "description": "汉化游戏缺字时建议使用 PPSSPP 字体。更改后请重新启动游戏。",
+              "choices": [
+                {
+                  "value": "ppsspp",
+                  "label": "PPSSPP 字体"
+                },
+                {
+                  "value": "xmb",
+                  "label": "XMB 固件字体"
+                }
+              ]
             },
             {
               "key": "SystemParam/ButtonPreference",

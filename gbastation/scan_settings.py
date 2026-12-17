@@ -1,6 +1,7 @@
 """Build the WoPlay Switch schema using PPSSPP configuration declarations."""
 import json
 from fast_forward import options as fast_forward_options
+from game_font import add_game_font
 import re
 from pathlib import Path
 
@@ -207,6 +208,14 @@ by_title["处理器"][0]["options"].extend([
 by_title["通用"][0]["options"].append(
     setting("General/GameBootAnimation", "PSP 启动动画", True, restart=True))
 graphics = by_title["图形"][0]["options"]
+# The shared picture editor owns these controls. Keep them in native presets.
+graphics.extend([
+    dict(key="psp.layout.mode", label="画面模式", type="enum", default="fit", editor_only=True,
+         choices=[dict(value=v, label=l) for v,l in [
+             ("fit","保持比例"), ("fill","填充"), ("integer","整数倍"), ("custom","自定义")]]),
+    dict(key="psp.layout.integer", label="整数倍缩放倍率", type="int", default=0, min=0, max=8, step=1, editor_only=True),
+    dict(key="psp.layout.customFrame", label="自定义画面设置", type="string", default="{}", editor_only=True),
+])
 graphics.insert(5, setting("Graphics/LimitFrameRateTo30", "限制到 30 FPS", 0, values=["自动", "始终", "关闭"]))
 for option in graphics:
     if option["key"] in ("Graphics/SwitchFrameGeneration", "Graphics/SwitchFrameGenerationPerformance"):
@@ -255,6 +264,7 @@ for name, opts in [
     ]),
 ]:
     tabs.append(dict(name=name,pausePage="display",displayTab=name,sections=[dict(title=name,options=opts)]))
+add_game_font(dict(tabs=tabs), "SystemParam/GameLanguage")
 keys = [option["key"] for tab in tabs for section in tab["sections"] for option in section["options"]]
 if len(keys) != len(set(keys)) or {"resume_on_launch", "General/AutoLoadSaveState"} & set(keys):
     raise ValueError("Duplicate or host-owned PPSSPP option")

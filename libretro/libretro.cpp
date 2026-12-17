@@ -44,6 +44,7 @@
 #include "Core/Core.h"
 #include "Core/MIPS/MIPS.h"
 #include "Core/HLE/sceCtrl.h"
+#include "Core/HLE/sceFont.h"
 #include "Core/HLE/sceUtility.h"
 #include "Core/HLE/__sceAudio.h"
 #include "Core/HW/MemoryStick.h"
@@ -1617,6 +1618,14 @@ bool retro_load_game(const struct retro_game_info *game) {
    coreParam.graphicsContext = ctx;
    coreParam.gpuCore         = ctx->GetGPUCore();
    check_variables(coreParam);
+#ifdef _WIN32
+   // This option is provided by the WoPlay host. Other libretro frontends
+   // retain the upstream font selection, including classic ms0: overrides.
+   retro_variable fontSource = { "ppsspp_game_font", nullptr };
+   g_gameFontSource = GameFontSource::Automatic;
+   if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &fontSource) && fontSource.value)
+      g_gameFontSource = !strcmp(fontSource.value, "xmb") ? GameFontSource::Firmware : GameFontSource::PPSSPP;
+#endif
 
    // TODO: OpenGL goes black when inited with software rendering,
    // therefore start without, set back after init, and reset.

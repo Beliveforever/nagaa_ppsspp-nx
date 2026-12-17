@@ -7,6 +7,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from fast_forward import options as fast_forward_options
+from game_font import add_game_font
 
 
 def network_tab():
@@ -43,6 +44,7 @@ def package(runtime, build, output):
     settings = read(runtime / "settings.json")
     settings["tabs"] = [tab for tab in settings["tabs"] if not tab.get("multiplayer")]
     settings["tabs"].append(network_tab())
+    add_game_font(settings, "ppsspp_language")
     for tab in settings["tabs"]:
         for section in tab["sections"]:
             options = section["options"]

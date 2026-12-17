@@ -103,6 +103,7 @@ SDLJoystick *joystick = NULL;
 #include "SDL/SwitchThreads.h"
 #ifdef WOPLAY_SWITCH_MODULE
 #include "native_game.h"
+#include "Core/HLE/sceFont.h"
 #endif
 #include "Common/GPU/Vulkan/SwitchLSFG.h"
 #include "Common/GPU/Deko3D/DekoContext.h"
@@ -2505,6 +2506,8 @@ static void WoPlayBootPhase(const char *phase, u64 start) {
 int main(int argc, char **argv) {
     const u64 start = armGetSystemTick();
     if (!wo_open_game("ppsspp")) return 1;
+    g_gameFontSource = std::string_view(wo_option("ppsspp_game_font", "ppsspp")) == "xmb"
+        ? GameFontSource::Firmware : GameFontSource::PPSSPP;
     WoPSP::RecordHeap("start");
     WoPlayBootPhase("WoPlay launch session", start);
     std::string program = argc && argv[0] ? argv[0] : "woplay-ppsspp.nro";

@@ -6,6 +6,7 @@
 #include "woplay_effects.h"
 #include "TicoVulkan.h"
 #include "native_game.h"
+#include "psp_layout.h"
 #include <algorithm>
 #include <array>
 
@@ -40,7 +41,7 @@ struct Effects {
 		VkDescriptorSetLayoutCreateInfo li{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
 		li.bindingCount = 2; li.pBindings = bindings;
 		if (vkCreateDescriptorSetLayout(device, &li, nullptr, &layout)) return false;
-		VkPushConstantRange push{VK_SHADER_STAGE_FRAGMENT_BIT, 0, 12};
+		VkPushConstantRange push{VK_SHADER_STAGE_FRAGMENT_BIT, 0, 20};
 		VkPipelineLayoutCreateInfo pi{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
 		pi.setLayoutCount = 1; pi.pSetLayouts = &layout;
 		pi.pushConstantRangeCount = 1; pi.pPushConstantRanges = &push;
@@ -181,9 +182,9 @@ extern "C" void psp_effects_draw(VkPhysicalDevice gpu, VkDevice dev, VkQueue que
 	vkCmdSetScissor(cmd, 0, 1, &begin.renderArea);
 	vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, fx.pipeline);
 	vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, fx.pipelineLayout, 0, 1, &fx.sets[slot], 0, nullptr);
-	const float ratio = (480.f / 272.f) * h / w;
-	struct { int mode; float x, y; } params{!mask ? 0 : WoEffects::Overlay(true) ? 1 : 2,
-		.5f * std::min(1.f, ratio), .5f * std::min(1.f, 1.f / ratio)};
+	const auto r = psp_layout_rect(float(w), float(h));
+	struct { int mode; float left, top, right, bottom; } params{!mask ? 0 : WoEffects::Overlay(true) ? 1 : 2,
+		r.x / w, r.y / h, (r.x + r.width) / w, (r.y + r.height) / h};
 	vkCmdPushConstants(cmd, fx.pipelineLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(params), &params);
 	vkCmdDraw(cmd, 3, 1, 0, 0);
 }

@@ -15,6 +15,9 @@
 // Official git repository and contact information can be found at
 // https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
 
+#ifdef WOPLAY_SWITCH_MODULE
+#include "gbastation/psp_layout.h"
+#endif
 #include <algorithm>
 #include <cmath>
 #include <set>
@@ -128,6 +131,14 @@ void CalculateDisplayOutputRect(const DisplayLayoutConfig &config, FRect *rc, fl
 }
 
 void CalculateDisplayOutputRect(const DisplayLayoutConfig &config, FRect *rc, float origW, float origH, const FRect &screenFrame, int rotation, DeviceOrientation outputOrientation) {
+#ifdef WOPLAY_SWITCH_MODULE
+	if (origW == 480.f && origH == 272.f && screenFrame.w > 0 && screenFrame.h > 0 &&
+		rotation != ROTATION_LOCKED_VERTICAL && rotation != ROTATION_LOCKED_VERTICAL180) {
+		const auto r = psp_layout_rect(screenFrame.w, screenFrame.h);
+		*rc = FRect{screenFrame.x + r.x, screenFrame.y + r.y, r.width, r.height};
+		return;
+	}
+#endif
 	float outW;
 	float outH;
 

@@ -952,6 +952,8 @@ static bool InstallFontsFromDiscUpdater() {
 	return true;
 }
 
+GameFontSource g_gameFontSource = GameFontSource::Automatic;
+
 static void __LoadInternalFonts() {
 	if (internalFonts.size()) {
 		// Fonts already loaded.
@@ -960,10 +962,14 @@ static void __LoadInternalFonts() {
 	const std::string fontOverridePath = "ms0:/PSP/flash0/font/";
 	const std::string gameFontPath = "disc0:/PSP_GAME/USRDIR/";
 
-	const bool checkClassicOverrides = pspFileSystem.GetFileInfo(fontOverridePath).exists;
-	// See g_HDRemasters. Our own fonts, from assets, then.
-	const bool useNand = !checkClassicOverrides && !g_RemasterHLEFonts;
-	if (checkClassicOverrides) {
+	// WoPlay selects the fallback explicitly. Keep translations on the disc first,
+	// even when the player has installed firmware or a legacy override directory.
+	const bool checkClassicOverrides = g_gameFontSource == GameFontSource::Automatic &&
+		pspFileSystem.GetFileInfo(fontOverridePath).exists;
+	const bool useNand = g_gameFontSource != GameFontSource::PPSSPP && !checkClassicOverrides && !g_RemasterHLEFonts;
+	if (g_gameFontSource == GameFontSource::PPSSPP) {
+		INFO_LOG(Log::sceFont, "Using PPSSPP fonts after game-provided fonts");
+	} else if (checkClassicOverrides) {
 		WARN_LOG(Log::sceFont, "Classic font overrides active, ignoring NAND: %s", fontOverridePath.c_str());
 	} else if (g_RemasterHLEFonts) {
 		INFO_LOG(Log::sceFont, "Not using the NAND's fonts for this HD remaster");
