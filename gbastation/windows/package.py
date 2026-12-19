@@ -40,6 +40,7 @@ def package(runtime, build, output):
     if module["id"] != "ppsspp" or not module["is_libretro"]:
         raise ValueError("Expected the Windows PPSSPP libretro runtime")
     module["version"] = read(Path(__file__).resolve().parents[1] / "module.json")["version"]
+    module.pop("userStorageVersion", None)
     module["storagePathsVersion"] = 1
     module["playSessionVersion"] = 1
     settings = read(runtime / "settings.json")
@@ -73,6 +74,8 @@ def package(runtime, build, output):
                                                   "icon.png", "LICENSE-PPSSPP.txt"})}
     for name in ("woplay-ppsspp.exe", "woplay-ppsspp.dll"):
         files[name] = build / name
+    if b"stateSearchDirectory" not in files["woplay-ppsspp.dll"].read_bytes():
+        raise ValueError("Rebuild the WoPlay host with session storage paths before packaging")
     if "ppsspp_libretro.dll" not in files:
         raise FileNotFoundError("ppsspp_libretro.dll")
     output.parent.mkdir(exist_ok=True, parents=True)
