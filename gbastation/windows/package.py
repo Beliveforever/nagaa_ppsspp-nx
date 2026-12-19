@@ -39,7 +39,9 @@ def package(runtime, build, output):
     module = read(runtime / "module.json")
     if module["id"] != "ppsspp" or not module["is_libretro"]:
         raise ValueError("Expected the Windows PPSSPP libretro runtime")
-    module["version"] = read(Path(__file__).resolve().parents[1] / "module.json")["version"]
+    descriptor = read(Path(__file__).resolve().parents[1] / "module.json")
+    for key in ("version", "minimumFrontendVersion"):
+        module[key] = descriptor[key]
     module.pop("userStorageVersion", None)
     module["storagePathsVersion"] = 1
     module["playSessionVersion"] = 1
