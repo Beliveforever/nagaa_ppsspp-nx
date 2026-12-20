@@ -261,7 +261,7 @@ void SDLJoystick::ProcessInput(const SDL_Event &event){
 		if (axisId == JOYSTICK_AXIS_MAX) {
 			break;
 		}
-#if PPSSPP_PLATFORM(SWITCH)
+#if PPSSPP_PLATFORM(SWITCH) && !defined(WOPLAY_SWITCH_MODULE)
 		if ((event.gaxis.axis == SDL_GAMEPAD_AXIS_RIGHTX || event.gaxis.axis == SDL_GAMEPAD_AXIS_RIGHTY) && g_Config.bRightStickFaceButtons) {
 			static constexpr Sint16 threshold = 12000;
 			if (event.gaxis.axis == SDL_GAMEPAD_AXIS_RIGHTX) {

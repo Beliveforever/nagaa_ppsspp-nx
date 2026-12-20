@@ -21,7 +21,7 @@ const float AXIS_BIND_THRESHOLD_MOUSE = 0.01f;
 
 ControlMapper g_controlMapper;
 
-#if PPSSPP_PLATFORM(SWITCH)
+#if PPSSPP_PLATFORM(SWITCH) && !defined(WOPLAY_SWITCH_MODULE)
 static bool SwitchRightStickFaceMapping(uint32_t button, InputMapping *mapping) {
 	switch (button) {
 	case CTRL_TRIANGLE:
@@ -540,7 +540,7 @@ bool ControlMapper::UpdatePSPState(const InputMapping &changedMapping, double no
 		SwapMappingIfEnabled(&mappingBit);
 		inputMappings.clear();
 		bool hasMappings = KeyMap::InputMappingsFromPspButtonNoLock(mappingBit, &inputMappings, false);
-#if PPSSPP_PLATFORM(SWITCH)
+#if PPSSPP_PLATFORM(SWITCH) && !defined(WOPLAY_SWITCH_MODULE)
 		InputMapping rightStickMapping;
 		auto changedInput = curInput_.find(changedMapping);
 		const bool releasingRightStick = changedInput != curInput_.end() && changedInput->second.value == 0.0f;

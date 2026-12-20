@@ -10,6 +10,20 @@ The first game launch copies standard PSP data from the player's former per-game
 
 The native WoPlay session host and Windows libretro host must include their `WOPLAY_PSP_MEMSTICK` hooks when rebuilding this core.
 
+## Picture layout
+
+In Picture, choose Fit, Fill, Integer or Custom. Integer 0 selects the largest whole PSP scale that fits. Custom frames store normalized bounds so the same preset works in handheld and docked modes. The Switch renderer uses the native presentation rectangle, including for masks drawn behind the game. On Windows the existing WoPlay layout editor is shared with mGBA.
+
+## Game fonts
+
+The WoPlay system setting `ppsspp_game_font` applies at the next game launch. Both hosts default to `ppsspp`, using the bundled fonts after game-provided fonts. Selecting `xmb` restores firmware font loading, including the disc updater and fallback to bundled fonts where needed. HD remasters that require HLE fonts keep that compatibility rule. Neither setting creates or deletes the old memory-stick override directory.
+
+## Shared CWCheat database
+
+Both hosts look for a plain-text CWCheat database at `system/psp/cheat.db` relative to the WoPlay data root. Use `_S UCJS-10041` or `_S UCJS10041` sections matching the game’s DISC_ID. Database switches start off even for `_C1`. The menu keeps local codes and skips database entries with the same instructions. Switch users also turn on the master cheat switch in the pause menu.
+
+Each player's selection is stored in `system/ppsspp/<profileId>/memstick/PSP/Cheats/<discId>.woplay`. The database and custom codes stay separate. Local Switch codes still use the adjacent `.ini` file. Windows keeps the selected custom cheat file and its existing per-player switches. Reopen the game after replacing the database. An offset index for large databases is cached under `system/ppsspp/cache/` and can be deleted safely.
+
 ## Switch
 
 Use the layout with GBAStationEX, mesa-switch, woplay-mgba, woplay-snes9x and woplay-azahar-rf next to this repository. Install the Switch dependencies in [the Switch build guide](../docs/switch.md) and make glslc available on PATH or through VULKAN_SDK. From the repository root in MSYS2, run
@@ -17,7 +31,7 @@ Use the layout with GBAStationEX, mesa-switch, woplay-mgba, woplay-snes9x and wo
 ```bash
 export SWITCH_MESA_PREFIX="$PWD/../mesa-switch/mesa-unified-install-26.3.1/opt/devkitpro/portlibs/switch"
 WOPLAY_SWITCH_MODULE=ON WOPLAY_LOCAL_MESA=1 bash scripts/build-switch.sh
-python -B ../GBAStationEX/tools/cores/native/package.py . switch build-woplay-switch/PPSSPP.nro ../release/switch/modules/ppsspp/ppsspp-1.1.18-switch.zip
+python -B ../GBAStationEX/tools/cores/native/package.py . switch build-woplay-switch/PPSSPP.nro ../release/switch/modules/ppsspp/ppsspp-1.1.21-switch.zip
 ```
 
 The script builds the shared menu in build-woplay-menu before linking the emulator. Rebuild that target after changing the shared SDK or a postprocessing shader. The menu object exports only the bridge functions because PPSSPP links its own ImGui and glslang. The hardware build uses the regular PSP memory map. The separate WOPLAY_EDEN_TEST build uses masked PSP memory and disables NVK constant buffers for Eden. Leave it off for hardware. The hardware module only prepares LSFG at boot when both the game's setting and the shared Lossless.dll are present. Restart the game to enable LSFG after a launch without it.
@@ -38,7 +52,7 @@ Use a clean staging directory for WOPLAY_PSP_RUNTIME with the Windows WoPlay mod
 ```bash
 cmake -S gbastation/windows -B build-woplay-host-windows -G Ninja -DCMAKE_BUILD_TYPE=Release -DWOPLAY_PSP_RUNTIME="$WOPLAY_PSP_RUNTIME"
 cmake --build build-woplay-host-windows --target woplay-ppsspp woplay-ppsspp-launcher
-python -B gbastation/windows/package.py "$WOPLAY_PSP_RUNTIME" build-woplay-host-windows ../release/windows-x64/modules/ppsspp/ppsspp-1.1.18-windows-x64.zip
+python -B gbastation/windows/package.py "$WOPLAY_PSP_RUNTIME" build-woplay-host-windows ../release/windows-x64/modules/ppsspp/ppsspp-1.1.21-windows-x64.zip
 ```
 
 ## Rewind and save groups

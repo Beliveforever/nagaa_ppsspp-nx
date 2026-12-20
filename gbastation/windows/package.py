@@ -7,6 +7,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from fast_forward import options as fast_forward_options
+from game_font import add_game_font
 
 
 def network_tab():
@@ -38,14 +39,22 @@ def package(runtime, build, output):
     module = read(runtime / "module.json")
     if module["id"] != "ppsspp" or not module["is_libretro"]:
         raise ValueError("Expected the Windows PPSSPP libretro runtime")
-    module["version"] = read(Path(__file__).resolve().parents[1] / "module.json")["version"]
-    module["userStorageVersion"] = 1
+    descriptor = read(Path(__file__).resolve().parents[1] / "module.json")
+    for key in ("version", "minimumFrontendVersion"):
+        module[key] = descriptor[key]
+    module.pop("userStorageVersion", None)
+    module["storagePathsVersion"] = 1
+    module["playSessionVersion"] = 1
     settings = read(runtime / "settings.json")
     settings["tabs"] = [tab for tab in settings["tabs"] if not tab.get("multiplayer")]
     settings["tabs"].append(network_tab())
+    add_game_font(settings, "ppsspp_language")
     for tab in settings["tabs"]:
         for section in tab["sections"]:
             options = section["options"]
+            for option in options:
+                if option["key"] == "remember_cheat_switches":
+                    option["default"] = "enabled"
             keys = {option["key"] for option in options}
             if "fast_forward_speed" in keys:
                 options[:] = [o for o in options if o["key"] not in {
@@ -67,6 +76,8 @@ def package(runtime, build, output):
                                                   "icon.png", "LICENSE-PPSSPP.txt"})}
     for name in ("woplay-ppsspp.exe", "woplay-ppsspp.dll"):
         files[name] = build / name
+    if b"stateSearchDirectory" not in files["woplay-ppsspp.dll"].read_bytes():
+        raise ValueError("Rebuild the WoPlay host with session storage paths before packaging")
     if "ppsspp_libretro.dll" not in files:
         raise FileNotFoundError("ppsspp_libretro.dll")
     output.parent.mkdir(exist_ok=True, parents=True)

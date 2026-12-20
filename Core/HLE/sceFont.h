@@ -2,6 +2,11 @@
 
 class PointerWrap;
 
+// Selected once at boot, before deciding whether a disc can load libfont.prx.
+// Automatic preserves the usual memory-stick override for other frontends.
+enum class GameFontSource { Automatic, PPSSPP, Firmware };
+extern GameFontSource g_gameFontSource;
+
 void Register_sceFont();
 void Register_sceLibFttt();
 

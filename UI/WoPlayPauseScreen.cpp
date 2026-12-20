@@ -27,6 +27,7 @@
 #include "Core/ConfigValues.h"
 #include "Core/MIPS/MIPS.h"
 #include "Core/CwCheat.h"
+#include "gbastation/psp_cheat_bridge.h"
 #include "Core/ELF/ParamSFO.h"
 #include "Core/HLE/sceCtrl.h"
 #include "Core/HLE/sceDisplay.h"
@@ -335,7 +336,7 @@ void WoPlayPauseScreen::OpenShared() {
 		cheatNames_.clear();
 		cheatNames_.reserve(codes.size() + 1);
 		cheatNames_.push_back("启用金手指");
-		cheats_.push_back({cheatNames_.back().c_str(), g_Config.bEnableCheats, -1});
+		cheats_.push_back({cheatNames_.back().c_str(), WoPSP::CheatsEnabled(), -1});
 		for (const auto &code : codes) {
 			if (!code.hasCode) continue;
 			cheatNames_.push_back(code.name);
@@ -465,9 +466,7 @@ void WoPlayPauseScreen::UpdateShared() {
 		break;
 	case WoCheat:
 		if (index == -1) {
-			g_Config.bEnableCheats = !g_Config.bEnableCheats;
-			g_Config.bReloadCheats = true;
-			g_Config.Save("WoPlay cheats");
+			ChangeCheat(-1, WoPSP::CheatsEnabled());
 		} else {
 			for (const auto &code : cheats_)
 				if (code.id == index) ChangeCheat(index, code.active != 0);
@@ -838,6 +837,11 @@ std::vector<MenuRow> WoPlayPauseScreen::SlotRows(bool save) {
 }
 
 void WoPlayPauseScreen::ChangeCheat(int line, bool enabled) {
+	if (line < 0) {
+		if (!(line == -1 ? WoPSP::ToggleMaster() : WoPSP::ToggleDatabaseCode(-2 - line)))
+			status_ = Local("无法写入金手指文件", "Could not save cheat file");
+		return;
+	}
 	const Path file = CWCheatEngine(g_paramSFO.GetDiscID()).CheatFilename();
 	std::string data;
 	if (!File::ReadTextFileToString(file, &data))
@@ -847,8 +851,11 @@ void WoPlayPauseScreen::ChangeCheat(int line, bool enabled) {
 		const size_t next = data.find('\n', offset);
 		offset = next == std::string::npos ? next : next + 1;
 	}
-	if (offset == std::string::npos || (data.compare(offset, 3, "_C0") != 0 && data.compare(offset, 3, "_C1") != 0))
-		return;
+	if (offset == std::string::npos) return;
+	if (data.compare(offset, 3, "\xEF\xBB\xBF") == 0) offset += 3;
+	offset = data.find_first_not_of(" \t", offset);
+	if (offset == std::string::npos || data.size() - offset < 3 || data.compare(offset, 2, "_C") != 0 ||
+		data[offset + 2] < '0' || data[offset + 2] > '9') return;
 	data[offset + 2] = enabled ? '0' : '1';
 	const Path pending = file.WithExtraExtension(".woplay-tmp");
 	if (File::WriteStringToFile(true, data, pending) && File::Rename(pending, file)) {
@@ -1239,14 +1246,12 @@ std::vector<MenuRow> WoPlayPauseScreen::Rows() {
 	case Page::Load:
 		return SlotRows(page_ == Page::Save);
 	case Page::Cheats: {
-		std::vector<MenuRow> rows{{"", Local("启用金手指", "Enable cheats"), toggleText(g_Config.bEnableCheats), [] {
-			g_Config.bEnableCheats = !g_Config.bEnableCheats;
-			g_Config.bReloadCheats = true;
-			g_Config.Save("WoPlay cheats");
+		std::vector<MenuRow> rows{{"", Local("启用金手指", "Enable cheats"), toggleText(WoPSP::CheatsEnabled()), [this] {
+			ChangeCheat(-1, WoPSP::CheatsEnabled());
 		}}};
 		for (const auto &cheat : CWCheatEngine(g_paramSFO.GetDiscID()).FileInfo()) {
 			if (cheat.hasCode)
-				rows.push_back({"", cheat.name, toggleText(cheat.enabled), [this, cheat] { ChangeCheat(cheat.lineNum, cheat.enabled); }, g_Config.bEnableCheats});
+				rows.push_back({"", cheat.name, toggleText(cheat.enabled), [this, cheat] { ChangeCheat(cheat.lineNum, cheat.enabled); }, WoPSP::CheatsEnabled()});
 		}
 		return rows;
 	}

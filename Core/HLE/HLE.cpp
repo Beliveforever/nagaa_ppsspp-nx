@@ -434,7 +434,10 @@ void HLECheckModuleAvailability() {
 	// libfont.prx/sceFont is shipped on game discs but reads its fonts from flash0:/font and has
 	// nothing to fall back on, so the fonts are required. Checked for every game, since the per-game
 	// config that can ask for the real module isn't loaded yet.
-	if (g_RemasterHLEFonts) {
+	if (g_gameFontSource == GameFontSource::PPSSPP) {
+		// The disc's libfont only reads flash0 and would bypass the selected fonts.
+		g_unavailableDisableFlags |= DisableHLEFlags::sceFont;
+	} else if (g_RemasterHLEFonts) {
 		// Overrides the setting and the compat flag too.
 		g_unavailableDisableFlags |= DisableHLEFlags::sceFont;
 		INFO_LOG(Log::HLE, "This HD remaster needs the HLE sceFont and our fonts.");

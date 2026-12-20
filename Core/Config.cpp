@@ -288,7 +288,7 @@ static float DefaultAnalogDeadzone() {
 }
 
 static bool DefaultRightStickFaceButtons() {
-#if PPSSPP_PLATFORM(SWITCH)
+#if PPSSPP_PLATFORM(SWITCH) && !defined(WOPLAY_SWITCH_MODULE)
 	return true;
 #else
 	return false;

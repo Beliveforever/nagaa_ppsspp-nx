@@ -2,6 +2,11 @@
 #include <cctype>
 #include <cstdint>
 #include <cstdio>
+#if defined(__LIBRETRO__) && defined(_WIN32)
+// libretro's VFS headers redefine FILE after the standard headers.
+#include <fstream>
+#include <filesystem>
+#endif
 
 #include "Common/Data/Text/I18n.h"
 #include "Common/LogReporting.h"
@@ -26,6 +31,84 @@
 #ifdef _WIN32
 #include "Common/Data/Encoding/Utf8.h"
 #endif
+
+#if defined(WOPLAY_SWITCH_MODULE) || (defined(__LIBRETRO__) && defined(_WIN32))
+#define WO_PSP_CHEATS
+#include "gbastation/psp_cheat_bridge.h"
+#include "gbastation/psp_cheats.hpp"
+
+namespace WoPSP {
+static CheatDatabase database;
+
+#ifdef WOPLAY_SWITCH_MODULE
+bool CheatsEnabled() {
+	return database.Master(g_Config.bEnableCheats);
+}
+
+bool ToggleMaster() {
+	if (database.Active()) {
+		if (!database.SetMaster(!CheatsEnabled())) return false;
+	} else {
+		g_Config.bEnableCheats = !g_Config.bEnableCheats;
+	}
+	g_Config.bReloadCheats = true;
+	return true;
+}
+
+bool ToggleDatabaseCode(int index) {
+	if (!database.Toggle(index)) return false;
+	g_Config.bReloadCheats = true;
+	return true;
+}
+#else
+// WoPlay's Windows host runs local cheats itself and owns the achievements session.
+static bool allowed = false;
+static std::string localCodes;
+
+extern "C" void wo_psp_local_codes(const char *codes) {
+	localCodes = codes;
+	database.SetLocalCodes(localCodes);
+	g_Config.bReloadCheats = true;
+}
+
+bool CheatsEnabled() {
+	return g_Config.bEnableCheats || (allowed && database.HasEnabled());
+}
+
+extern "C" void wo_psp_allow_cheats(int enabled) {
+	if (allowed != (enabled != 0)) {
+		allowed = enabled != 0;
+		g_Config.bReloadCheats = true;
+	}
+}
+
+extern "C" int wo_psp_code_count() {
+	return allowed ? (int)database.Entries().size() : 0;
+}
+
+extern "C" const char *wo_psp_code_at(int index, int *enabled) {
+	if (!allowed || (size_t)index >= database.Entries().size()) return nullptr;
+	const auto &entry = database.Entries()[index];
+	*enabled = entry.enabled;
+	return entry.code.name.c_str();
+}
+
+extern "C" int wo_psp_toggle_code(int index) {
+	if (!allowed || !database.Toggle(index)) return 0;
+	g_Config.bReloadCheats = true;
+	return 1;
+}
+#endif
+}  // namespace WoPSP
+#endif
+
+static bool CheatsRequested() {
+#ifdef WO_PSP_CHEATS
+	return WoPSP::CheatsEnabled();
+#else
+	return g_Config.bEnableCheats;
+#endif
+}
 
 // Cache invalidation
 //
@@ -258,7 +341,13 @@ void __CheatInit() {
 	// Always register the event, want savestates to be compatible whether cheats on or off.
 	CheatEvent = CoreTiming::RegisterEvent("CheatEvent", &hleCheat);
 
-	if (g_Config.bEnableCheats) {
+#ifdef WO_PSP_CHEATS
+	WoPSP::database.Open(WoPSP::fs::u8path(g_Config.memStickDirectory.ToString()), g_paramSFO.GetValueString("DISC_ID"));
+#ifdef __LIBRETRO__
+	WoPSP::database.SetLocalCodes(WoPSP::localCodes);
+#endif
+#endif
+	if (CheatsRequested() && !Achievements::HardcoreModeActive()) {
 		__CheatStart();
 	}
 
@@ -268,6 +357,9 @@ void __CheatInit() {
 
 void __CheatShutdown() {
 	__CheatStop();
+#ifdef WO_PSP_CHEATS
+	WoPSP::database = {};
+#endif
 }
 
 void __CheatDoState(PointerWrap &p) {
@@ -299,7 +391,7 @@ void __CheatDoState(PointerWrap &p) {
 }
 
 void hleCheat(u64 userdata, int cyclesLate) {
-	bool shouldBeEnabled = !Achievements::HardcoreModeActive() && g_Config.bEnableCheats;
+	bool shouldBeEnabled = !Achievements::HardcoreModeActive() && CheatsRequested();
 
 	if (cheatsEnabled != shouldBeEnabled) {
 		// Okay, let's move to the desired state, then.
@@ -354,6 +446,13 @@ void CWCheatEngine::ParseCheats() {
 	}
 
 	cheats_ = parser.GetCheats();
+#ifdef WO_PSP_CHEATS
+#if defined(__LIBRETRO__)
+	if (!g_Config.bEnableCheats) cheats_.clear();
+	if (!WoPSP::allowed) return;
+#endif
+	WoPSP::database.AppendEnabled(cheats_);
+#endif
 }
 
 std::vector<CheatFileInfo> CWCheatEngine::FileInfo(std::vector<std::string> *errors) const {
@@ -362,7 +461,13 @@ std::vector<CheatFileInfo> CWCheatEngine::FileInfo(std::vector<std::string> *err
 	if (errors) {
 		*errors = parser.GetErrors();
 	}
-	return parser.GetFileInfo();
+	auto result = parser.GetFileInfo();
+#ifdef WOPLAY_SWITCH_MODULE
+	int id = -2;  // -1 is the master switch, positive values are local INI line numbers.
+	for (const auto &entry : WoPSP::database.Entries())
+		result.push_back({id--, entry.code.name, entry.enabled, true});
+#endif
+	return result;
 }
 
 void CWCheatEngine::InvalidateICache(u32 addr, int size) const {
