@@ -6,6 +6,7 @@
 #pragma once
 
 struct WoPauseFrame;
+extern "C" void wo_psp_menu_error(const char *message);
 
 namespace WoPSP {
 void Open(const WoPauseFrame &frame);

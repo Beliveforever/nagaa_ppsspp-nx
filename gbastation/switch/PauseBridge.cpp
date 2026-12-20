@@ -18,6 +18,10 @@ extern "C" void psp_effects_draw(VkPhysicalDevice, VkDevice, VkQueue, unsigned, 
     VkImage, VkFormat, VkRenderPass, VkFramebuffer, unsigned, unsigned, unsigned, bool);
 extern "C" void psp_effects_shutdown();
 
+extern "C" void wo_psp_menu_error(const char *message) {
+	woplay_core_log(4, "menu", message);
+}
+
 namespace WoPSP {
 static std::mutex lock;
 static WoPauseFrame frame{};

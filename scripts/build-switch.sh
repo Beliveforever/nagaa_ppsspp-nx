@@ -74,7 +74,10 @@ done
 [[ "${WOPLAY_SWITCH_MODULE:-OFF}" == ON || -n "$UAM_HOST_PYTHON" ]] || { echo "Deko3D requires host Python with Mako. Install python-mako or set UAM_PYTHON." >&2; exit 1; }
 
 JOBS="${JOBS:-16}"
-SWITCH_RELEASE_VERSION="${PPSSPP_SWITCH_RELEASE_VERSION:-1.1.21}"
+SWITCH_RELEASE_VERSION="${PPSSPP_SWITCH_RELEASE_VERSION:-1.3.1}"
+if [[ "${WOPLAY_SWITCH_MODULE:-OFF}" == ON ]]; then
+	SWITCH_RELEASE_VERSION="$(sed -n 's/^[[:space:]]*"version": *"\([^"]*\)".*/\1/p' "$ROOT_DIR/gbastation/module.json")"
+fi
 
 case "$JOBS" in
 	''|*[!0-9]*) echo "JOBS must be a positive integer" >&2; exit 2 ;;
@@ -240,7 +243,7 @@ if [[ "${WOPLAY_SWITCH_MODULE:-OFF}" == ON ]]; then
 	fi
 	cmake -S "$ROOT_DIR/gbastation/switch" -B "$menu_build" -G Ninja \
 		-DCMAKE_TOOLCHAIN_FILE="$DEVKITPRO/cmake/Switch.cmake" -DCMAKE_BUILD_TYPE=Release "${menu_args[@]}"
-	cmake --build "$menu_build" --target psp_menu --parallel "$JOBS"
+	cmake --build "$menu_build" --target psp_menu woplay_native --parallel "$JOBS"
 fi
 
 cmake -S "$ROOT_DIR" -B "$BUILD_DIR" -G Ninja "${source_overrides[@]}" \

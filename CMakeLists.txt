@@ -427,7 +427,12 @@ endif()
 # naett wraps a native HTTPS implementation per platform: WinHTTP on Windows, the Java
 # APIs on Android, NSURLSession on macOS, and libcurl elsewhere.
 if(USE_LIBNX)
-	set(PPSSPP_SWITCH_RELEASE_VERSION "1.3.0" CACHE STRING "PPSSPP Switch release version")
+	set(PPSSPP_SWITCH_RELEASE_VERSION "1.3.1" CACHE STRING "PPSSPP Switch release version")
+	if(WOPLAY_SWITCH_MODULE)
+		set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/gbastation/module.json")
+		file(READ "${CMAKE_SOURCE_DIR}/gbastation/module.json" woplay_descriptor)
+		string(JSON PPSSPP_SWITCH_RELEASE_VERSION GET "${woplay_descriptor}" version)
+	endif()
 	add_compile_definitions(PPSSPP_SWITCH_RELEASE_VERSION="${PPSSPP_SWITCH_RELEASE_VERSION}")
 	find_path(SWITCH_CURL_INCLUDE_DIR curl/curl.h REQUIRED)
 	find_library(SWITCH_CURL_LIBRARY NAMES curl REQUIRED)
@@ -1865,6 +1870,15 @@ if(WOPLAY_SWITCH_MODULE)
     target_sources(${TargetBin} PRIVATE gbastation/switch/PauseBridge.cpp gbastation/switch/Controls.cpp)
     set_source_files_properties(gbastation/switch/PauseBridge.cpp UI/WoPlayPauseScreen.cpp
         PROPERTIES COMPILE_DEFINITIONS WOPLAY_PSP_MENU)
+    # The menu has a private copy of the session SDK. A build of the main NRO
+    # must also run the nested dependency check, including on incremental builds.
+    add_custom_target(woplay_refresh_psp_menu
+        COMMAND "${CMAKE_COMMAND}" --build "${psp_menu_build}" --target psp_menu woplay_native
+        BYPRODUCTS "${psp_menu_build}/psp-menu.o" "${psp_menu_build}/native/libwoplay_native.a"
+                   "${psp_menu_build}/native/sdk/libgbs_emulation.a"
+                   "${psp_menu_build}/native/sdk/libgbs_core_common.a"
+        VERBATIM)
+    add_dependencies(${TargetBin} woplay_refresh_psp_menu)
     target_link_libraries(${TargetBin} "${psp_menu_build}/psp-menu.o")
     target_link_options(${TargetBin} PRIVATE "LINKER:-u,__wrap_envGetHeapOverrideAddr"
         "LINKER:--wrap=envGetHeapOverrideAddr" "LINKER:--wrap=envGetHeapOverrideSize")
