@@ -11,6 +11,7 @@ extern "C" void wo_psp_menu_error(const char *message);
 namespace WoPSP {
 void Open(const WoPauseFrame &frame);
 void Close();
+void ResumeCheats();
 void ReloadEffects();
 int DialogButton(float x, float y);
 bool DismissNotice(float x, float y);

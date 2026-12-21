@@ -330,6 +330,8 @@ void WoPlayPauseScreen::OpenShared() {
 			return (*static_cast<std::vector<WoPSP::Point> *>(context))[i].image->pixels.data();
 		};
 		frame.pspMenu = &menu_;
+		frame.pspCheatDisc = WoPSP::CheatDiscId();
+		frame.pspLegacyIni = WoPSP::LegacyIni();
 		frame.hasCheats = true;
 		const auto codes = CWCheatEngine(g_paramSFO.GetDiscID()).FileInfo();
 		cheats_.clear();
@@ -340,7 +342,8 @@ void WoPlayPauseScreen::OpenShared() {
 		for (const auto &code : codes) {
 			if (!code.hasCode) continue;
 			cheatNames_.push_back(code.name);
-			cheats_.push_back({cheatNames_.back().c_str(), code.enabled, (int)code.lineNum});
+			cheats_.push_back({cheatNames_.back().c_str(), code.enabled, (int)code.lineNum,
+				code.lineNum > 0 || WoPSP::IniCode(-2 - code.lineNum)});
 		}
 		frame.cheats = cheats_.data();
 		frame.cheatCount = (unsigned)cheats_.size();
@@ -415,6 +418,20 @@ void WoPlayPauseScreen::UpdateShared() {
 	char trace[80];
 	snprintf(trace, sizeof(trace), "Menu action=%d slot=%d", action, index);
 	woplay_core_log(2, "PSP", trace);
+	if (action == WoCheat) {
+		// Keep the ImGui session and its navigation state. Compose waits for
+		// ResumeCheats before reading these rows again.
+		for (const auto &row : cheats_)
+			if (row.id == index) ChangeCheat(index, row.active != 0);
+		cheats_.front().active = WoPSP::CheatsEnabled();
+		size_t i = 1;
+		for (const auto &code : CWCheatEngine(g_paramSFO.GetDiscID()).FileInfo()) {
+			if (code.hasCode && i < cheats_.size() && cheats_[i].id == code.lineNum)
+				cheats_[i++].active = code.enabled;
+		}
+		WoPSP::ResumeCheats();
+		return;
+	}
 	WoPSP::Close();
 	shared_ = false;
 	if (settingsDirty_) {
@@ -463,15 +480,6 @@ void WoPlayPauseScreen::UpdateShared() {
 	case WoRestart:
 		System_PostUIMessage(UIMessage::REQUEST_GAME_RESET);
 		finish_ = true;
-		break;
-	case WoCheat:
-		if (index == -1) {
-			ChangeCheat(-1, WoPSP::CheatsEnabled());
-		} else {
-			for (const auto &code : cheats_)
-				if (code.id == index) ChangeCheat(index, code.active != 0);
-		}
-		OpenShared();
 		break;
 	default:
 		fallback_ = true;

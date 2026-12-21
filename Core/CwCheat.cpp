@@ -40,6 +40,13 @@
 namespace WoPSP {
 static CheatDatabase database;
 
+const char *CheatDiscId() { return database.DiscId(); }
+bool LegacyIni() { return database.Legacy(); }
+bool IniCode(int index) {
+	const auto &entries = database.Entries();
+	return (size_t)index < entries.size() && entries[index].ini;
+}
+
 #ifdef WOPLAY_SWITCH_MODULE
 bool CheatsEnabled() {
 	return database.Master(g_Config.bEnableCheats);
@@ -72,7 +79,18 @@ extern "C" void wo_psp_local_codes(const char *codes) {
 }
 
 bool CheatsEnabled() {
-	return g_Config.bEnableCheats || (allowed && database.HasEnabled());
+	if (!database.Active()) return g_Config.bEnableCheats;
+	return allowed && database.Master(true) && database.HasEnabled();
+}
+
+extern "C" const char *wo_psp_cheat_disc() { return CheatDiscId(); }
+extern "C" int wo_psp_legacy_ini() { return LegacyIni(); }
+extern "C" int wo_psp_ini_code(int index) { return IniCode(index); }
+extern "C" int wo_psp_master() { return database.Master(true); }
+extern "C" int wo_psp_toggle_master() {
+	if (!allowed || !database.SetMaster(!database.Master(true))) return 0;
+	g_Config.bReloadCheats = true;
+	return 1;
 }
 
 extern "C" void wo_psp_allow_cheats(int enabled) {
@@ -437,6 +455,13 @@ void CWCheatEngine::CreateCheatFile() {
 }
 
 void CWCheatEngine::ParseCheats() {
+#ifdef WO_PSP_CHEATS
+	if (WoPSP::database.Active()) {
+		cheats_.clear();
+		if (WoPSP::CheatsEnabled()) WoPSP::database.AppendEnabled(cheats_);
+		return;
+	}
+#endif
 	CheatFileParser parser(filename_, gameID_);
 
 	parser.Parse();
@@ -446,18 +471,15 @@ void CWCheatEngine::ParseCheats() {
 	}
 
 	cheats_ = parser.GetCheats();
-#ifdef WO_PSP_CHEATS
-#if defined(__LIBRETRO__)
-	if (!g_Config.bEnableCheats) cheats_.clear();
-	if (!WoPSP::allowed) return;
-#endif
-	WoPSP::database.AppendEnabled(cheats_);
-#endif
+
 }
 
 std::vector<CheatFileInfo> CWCheatEngine::FileInfo(std::vector<std::string> *errors) const {
 	CheatFileParser parser(filename_, gameID_);
-	parser.Parse();
+#ifdef WOPLAY_SWITCH_MODULE
+	if (!WoPSP::database.Active())
+#endif
+		parser.Parse();
 	if (errors) {
 		*errors = parser.GetErrors();
 	}

@@ -23,6 +23,7 @@ public:
 		CheatCode code;
 		std::string key;
 		bool enabled;
+		bool ini;
 	};
 
 	static std::string Disc(std::string_view input) {
@@ -51,6 +52,11 @@ public:
 		auto previous = state_;
 		previous += ".previous";
 		std::error_code ec;
+		ini_ = database_.parent_path() / (id + ".ini");
+		if (!fs::is_regular_file(ini_, ec)) {
+			ini_ = dir / (id + ".ini");
+			legacy_ = fs::is_regular_file(ini_, ec);
+		}
 		if (!fs::exists(state_, ec) && fs::is_regular_file(previous, ec))
 			fs::rename(previous, state_, ec);
 		std::ifstream in(state_, std::ios::binary);
@@ -59,11 +65,12 @@ public:
 			const auto line = Trim(buffer);
 			if (line == "master=0") master_ = false;
 			else if (line == "master=1") master_ = true;
+			else if (line == "legacy=1") imported_ = true;
 			else if (line.size() == 16 && line.find_first_not_of("0123456789abcdef") == std::string::npos)
 				selected_.emplace(line);
 		}
 		// Don't scan a large library at boot when no database codes were selected.
-		if (!selected_.empty()) Load();
+		if (!selected_.empty() || (legacy_ && !imported_)) Load();
 	}
 
 	void SetLocalCodes(std::string_view codes) {
@@ -72,10 +79,12 @@ public:
 		loaded_ = false;
 		entries_.clear();
 		enabled_ = 0;
-		if (!selected_.empty()) Load();
+		if (!selected_.empty() || (legacy_ && !imported_)) Load();
 	}
 
 	bool Active() const { return !disc_.empty(); }
+	const char *DiscId() const { return disc_.c_str(); }
+	bool Legacy() const { return legacy_; }
 	bool Master(bool fallback) const { return master_.value_or(fallback); }
 	bool HasEnabled() const { return enabled_ != 0; }
 	const std::vector<Entry> &Entries() {
@@ -97,16 +106,22 @@ public:
 		else next.insert(entry.key);
 		if (!Save(master_, next)) return false;
 		selected_.swap(next);
-		entry.enabled = !entry.enabled;
-		if (entry.enabled) ++enabled_;
-		else --enabled_;
+		imported_ |= legacy_;
+		const bool enabled = !entry.enabled;
+		for (auto &row : entries_) {
+			if (row.key != entry.key) continue;
+			row.enabled = enabled;
+			if (enabled) ++enabled_;
+			else --enabled_;
+		}
 		return true;
 	}
 
 	void AppendEnabled(std::vector<CheatCode> &out) const {
 		if (!enabled_) return;
+		std::set<std::string_view> applied;
 		for (const auto &entry : entries_)
-			if (entry.enabled) out.push_back(entry.code);
+			if (entry.enabled && applied.insert(entry.key).second) out.push_back(entry.code);
 	}
 
 private:
@@ -147,18 +162,20 @@ private:
 		return true;
 	}
 
-	// Read the user's INI first. A custom copy always wins over the same code
-	// in the database, including when the custom copy is switched off.
-	void Read(std::istream &in, bool local, std::set<std::string> &seen, bool single = false, std::ostream *index = nullptr) {
+	// The Windows host applies manually imported codes itself.
+	enum class Source { Custom, Database, Ini };
+	void Read(std::istream &in, Source source, std::set<std::string> &seen, bool single = false, std::ostream *index = nullptr) {
 		if (!in) return;
-		bool match = local, invalid = false, nonzero = false;
+		const bool ini = source == Source::Ini;
+		bool match = source != Source::Database, invalid = false, nonzero = false, preset = false;
 		CheatCode code;
 		auto flush = [&] {
 			if (!invalid && nonzero && !code.name.empty()) {
 				const auto key = Key(code);
-				if (seen.insert(key).second && !local) {
+				if (seen.insert(key).second && source != Source::Custom) {
+					if (ini && legacy_ && !imported_ && preset) selected_.insert(key);
 					const bool enabled = selected_.count(key) != 0;
-					entries_.push_back({std::move(code), key, enabled});
+					entries_.push_back({std::move(code), key, enabled, ini});
 					if (enabled) ++enabled_;
 				}
 			}
@@ -199,8 +216,10 @@ private:
 				match = id == disc_;
 			} else if (match && kind == 'C') {
 				flush();
-				if (line.size() >= 5 && line[2] >= '0' && line[2] <= '9')
+				if (line.size() >= 5 && line[2] >= '0' && line[2] <= '9') {
 					code.name = Trim(line.substr(3));
+					preset = line[2] == '1';
+				}
 			} else if (match && !code.name.empty() && kind != 'G') {
 				const auto format = kind == 'M' ? CheatCodeFormat::PSPAR : CheatCodeFormat::CwCheat;
 				CheatLine pair{};
@@ -248,7 +267,7 @@ private:
 		for (auto pos : hits) {
 			db.clear();
 			db.seekg(pos);
-			Read(db, false, seen, true);
+			Read(db, Source::Database, seen, true);
 		}
 		return true;
 	}
@@ -258,9 +277,9 @@ private:
 		if (!db) return;
 		std::error_code ec;
 		auto bytes = fs::file_size(database_, ec);
-		if (ec || bytes < 1024 * 1024) return Read(db, false, seen);
+		if (ec || bytes < 1024 * 1024) return Read(db, Source::Database, seen);
 		const auto modified = fs::last_write_time(database_, ec);
-		if (ec) return Read(db, false, seen);
+		if (ec) return Read(db, Source::Database, seen);
 		auto stamp = std::to_string(bytes) + " " + std::to_string(modified.time_since_epoch().count());
 		if (Lookup(db, stamp, seen)) return;
 		db.clear();
@@ -268,7 +287,7 @@ private:
 		fs::create_directories(index_.parent_path(), ec);
 		std::ofstream index(index_, std::ios::binary | std::ios::trunc);
 		index << stamp << '\n';
-		Read(db, false, seen, false, &index);
+		Read(db, Source::Database, seen, false, &index);
 		if (db.eof()) index << "end\n";
 	}
 
@@ -278,10 +297,12 @@ private:
 		std::set<std::string> seen;
 		if (!localCodes_.empty()) {
 			std::istringstream local(localCodes_);
-			Read(local, true, seen);
+			Read(local, Source::Custom, seen);
 		}
-		std::ifstream custom(state_.parent_path() / (disc_ + ".ini"), std::ios::binary);
-		Read(custom, true, seen);
+		// Deduplicate within a column, but keep aliases visible across columns.
+		std::ifstream ini(ini_, std::ios::binary);
+		auto iniSeen = seen;
+		Read(ini, Source::Ini, iniSeen);
 		ReadDatabase(seen);
 	}
 
@@ -294,6 +315,7 @@ private:
 		temp += ".tmp";
 		std::ofstream out(temp, std::ios::binary | std::ios::trunc);
 		if (master) out << "master=" << (*master ? '1' : '0') << '\n';
+		if (legacy_ || imported_) out << "legacy=1\n";
 		for (const auto &key : selected) out << key << '\n';
 		out.close();
 		if (out) {
@@ -320,7 +342,8 @@ private:
 		return false;
 	}
 
-	fs::path database_, state_, index_;
+	fs::path database_, state_, index_, ini_;
+	bool legacy_ = false, imported_ = false;
 	std::string disc_, localCodes_;
 	std::set<std::string> selected_;
 	std::optional<bool> master_;

@@ -51,8 +51,13 @@ int Poll(int *index, bool *changed) {
 	*changed = frame.changed;
 	frame.changed = 0;
 	const int action = frame.action;
-	frame.action = WoNone;
+	if (action != WoCheat) frame.action = WoNone;
 	return action;
+}
+
+void ResumeCheats() {
+	std::lock_guard<std::mutex> guard(lock);
+	frame.action = WoNone;
 }
 
 // The menu worker records only while the Vulkan submission thread is waiting

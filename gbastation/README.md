@@ -20,9 +20,9 @@ The WoPlay system setting `ppsspp_game_font` applies at the next game launch. Bo
 
 ## Shared CWCheat database
 
-Both hosts look for a plain-text CWCheat database at `system/psp/cheat.db` relative to the WoPlay data root. Use `_S UCJS-10041` or `_S UCJS10041` sections matching the game’s DISC_ID. Database switches start off even for `_C1`. The menu keeps local codes and skips database entries with the same instructions. Switch users also turn on the master cheat switch in the pause menu.
+Place a plain-text CWCheat database and per-game files together in `WoPlay/system/psp/`, for example `cheat.db` and `ULJM05800.ini`. Both hosts open only the current DISC_ID file. Use the nine-character ID without a dash in the filename. An INI may omit its `_S` header. Sections in either source must match the game (e.g. `_S ULJM-05800`). Reopen the game after replacing files.
 
-Each player's selection is stored in `system/ppsspp/<profileId>/memstick/PSP/Cheats/<discId>.woplay`. The database and custom codes stay separate. Local Switch codes still use the adjacent `.ini` file. Windows keeps the selected custom cheat file and its existing per-player switches. Reopen the game after replacing the database. An offset index for large databases is cached under `system/ppsspp/cache/` and can be deleted safely.
+The pause menu shows the database on the left and the INI on the right. Use down from the master switch, then left/right to switch lists. Each list remembers its row. Identical instructions share a switch and run once. Shared files are read-only and even `_C1` codes start off. The master and selections are stored per player in `system/ppsspp/<profileId>/memstick/PSP/Cheats/<discId>.woplay`. If the shared INI is missing, an adjacent legacy INI supplies codes and initial switches. Windows custom codes keep their own switches and take precedence over identical shared instructions. The offset cache for large databases under `system/ppsspp/cache/` can be deleted safely.
 
 ## Switch
 
@@ -31,7 +31,7 @@ Run `git submodule update --init --recursive` after checkout. The pinned `woplay
 ```bash
 export SWITCH_MESA_PREFIX="$MESA_SDK_DIR"
 WOPLAY_SWITCH_MODULE=ON WOPLAY_LOCAL_MESA=1 bash scripts/build-switch.sh
-python -B woplay-sdk/tools/cores/native/package.py . switch build-woplay-switch/PPSSPP.nro ../release/switch/modules/ppsspp/ppsspp-1.3.2-switch.zip
+python -B woplay-sdk/tools/cores/native/package.py . switch build-woplay-switch/PPSSPP.nro ../release/switch/modules/ppsspp/ppsspp-1.3.3-switch.zip
 ```
 
 The script builds the shared menu in build-woplay-menu before linking the emulator. Rebuild that target after changing the shared SDK or a postprocessing shader. The menu object exports only the bridge functions because PPSSPP links its own ImGui and glslang. The hardware build uses the regular PSP memory map. The separate WOPLAY_EDEN_TEST build uses masked PSP memory and disables NVK constant buffers for Eden. Leave it off for hardware. The hardware module only prepares LSFG at boot when both the game's setting and the shared Lossless.dll are present. Restart the game to enable LSFG after a launch without it.
