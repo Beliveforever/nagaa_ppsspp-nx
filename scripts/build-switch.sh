@@ -237,7 +237,7 @@ for dependency in libsmb2 libusbhsfs; do
 done
 if [[ "${WOPLAY_SWITCH_MODULE:-OFF}" == ON ]]; then
 	menu_build="$ROOT_DIR/build-woplay-menu"
-	menu_args=()
+	menu_args=("-DWOPLAY_MESA=$MESA_PREFIX")
 	if [[ -n "${VULKAN_SDK:-}" ]] && command -v cygpath >/dev/null; then
 		menu_args+=("-DGLSLC=$(cygpath -u "$VULKAN_SDK")/Bin/glslc.exe")
 	fi

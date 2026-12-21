@@ -26,12 +26,12 @@ Each player's selection is stored in `system/ppsspp/<profileId>/memstick/PSP/Che
 
 ## Switch
 
-Use the layout with GBAStationEX, mesa-switch, woplay-mgba, woplay-snes9x and woplay-azahar-rf next to this repository. Install the Switch dependencies in [the Switch build guide](../docs/switch.md) and make glslc available on PATH or through VULKAN_SDK. From the repository root in MSYS2, run
+Run `git submodule update --init --recursive` after checkout. The pinned `woplay-sdk` contains the host, rewind UI and graphics sources. Install the Mesa 26.3.1 Switch SDK in the toolchain. Install the Switch dependencies in [the Switch build guide](../docs/switch.md) and make glslc available on PATH or through VULKAN_SDK. From the repository root in MSYS2, run
 
 ```bash
-export SWITCH_MESA_PREFIX="$PWD/../mesa-switch/mesa-unified-install-26.3.1/opt/devkitpro/portlibs/switch"
+export SWITCH_MESA_PREFIX="$MESA_SDK_DIR"
 WOPLAY_SWITCH_MODULE=ON WOPLAY_LOCAL_MESA=1 bash scripts/build-switch.sh
-python -B ../GBAStationEX/tools/cores/native/package.py . switch build-woplay-switch/PPSSPP.nro ../release/switch/modules/ppsspp/ppsspp-1.1.21-switch.zip
+python -B woplay-sdk/tools/cores/native/package.py . switch build-woplay-switch/PPSSPP.nro ../release/switch/modules/ppsspp/ppsspp-1.3.1-switch.zip
 ```
 
 The script builds the shared menu in build-woplay-menu before linking the emulator. Rebuild that target after changing the shared SDK or a postprocessing shader. The menu object exports only the bridge functions because PPSSPP links its own ImGui and glslang. The hardware build uses the regular PSP memory map. The separate WOPLAY_EDEN_TEST build uses masked PSP memory and disables NVK constant buffers for Eden. Leave it off for hardware. The hardware module only prepares LSFG at boot when both the game's setting and the shared Lossless.dll are present. Restart the game to enable LSFG after a launch without it.
@@ -63,7 +63,7 @@ Manual, automatic and rolling saves start with ten slots each and can be expande
 
 ## Switch automatic resume
 
-The shared WoPlay pause menu stores `resume_on_launch` outside the typed module settings. Keep this key and PPSSPP's `General/AutoLoadSaveState` out of the generated Switch schema. Use the matching GBAStationEX native menu and host sources with `gbastation/psp_resume.hpp` when building the module.
+The shared WoPlay pause menu stores `resume_on_launch` outside the typed module settings. Keep this key and PPSSPP's `General/AutoLoadSaveState` out of the generated Switch schema. Use the pinned SDK menu and host sources with `gbastation/psp_resume.hpp` when building the module.
 
 A game inherits the global choice until the user sets a game override. The host reads `always` or `true` to load the automatic slot and `never` or `false` to start fresh. New choices are stored as strings. With neither choice set, games start fresh. The `save_on_exit` switch independently controls writing the automatic slot.
 

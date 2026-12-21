@@ -1860,7 +1860,7 @@ if(NOT ANDROID)
 endif()
 
 if(WOPLAY_SWITCH_MODULE)
-    set(woplay_native "${CMAKE_SOURCE_DIR}/../GBAStationEX/tools/cores/native")
+    set(woplay_native "${CMAKE_SOURCE_DIR}/woplay-sdk/tools/cores/native")
     include("${woplay_native}/switch_session.cmake")
     foreach(target Core ppsspp_ui ${TargetBin})
         target_compile_definitions(${target} PRIVATE WOPLAY_SWITCH_MODULE)

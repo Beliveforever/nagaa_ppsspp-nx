@@ -66,3 +66,6 @@
 [submodule "SDL/macOS"]
 	path = SDL/macOS
 	url = https://github.com/hrydgard/ppsspp-mac-sdl
+[submodule "woplay-sdk"]
+	path = woplay-sdk
+	url = https://github.com/Beliveforever/woplay-core-sdk.git
