@@ -1953,7 +1953,32 @@
               "key": "Network/proAdhocServer",
               "label": "AdHoc服务器地址",
               "type": "text",
-              "default": ""
+              "default": "",
+              "suggestions": [
+                "socom.cc",
+                "psp.mgn.pub",
+                "eahub.eu",
+                "psi-hate.com",
+                "jpa36a7.glddns.com",
+                "sayaakanlawan.my.id",
+                "adhoc.gamesnexus.ovh",
+                "cvn-play.top",
+                "ntarena.duckdns.org",
+                "38.54.80.95",
+                "cat.wjg.jp",
+                "brazil-01.sprawl-relay.link",
+                "pspbrasil.duckdns.org",
+                "jeddah-relay.ddns.net",
+                "140.245.237.12",
+                "132.226.189.224",
+                "relay-sa.arenaanywhere.site",
+                "relay.arenaanywhere.site",
+                "relay-usa.arenaanywhere.site",
+                "relay-asia.arenaanywhere.site",
+                "185.183.157.234",
+                "aemu.drifty.win",
+                "psp.andexplaystream.online"
+              ]
             },
             {
               "key": "Network/AdhocServerRelayMode",
@@ -2403,6 +2428,13 @@
               "label": "快速读档",
               "type": "binding",
               "default": "None"
+            },
+            {
+              "key": "menu_hotkey",
+              "label": "暂停菜单",
+              "type": "binding",
+              "default": "ZL+ZR",
+              "description": "未绑定时使用 ZL + ZR。"
             }
           ]
         }

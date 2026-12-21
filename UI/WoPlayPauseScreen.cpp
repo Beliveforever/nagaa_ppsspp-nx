@@ -844,18 +844,26 @@ void WoPlayPauseScreen::ChangeCheat(int line, bool enabled) {
 	}
 	const Path file = CWCheatEngine(g_paramSFO.GetDiscID()).CheatFilename();
 	std::string data;
-	if (!File::ReadTextFileToString(file, &data))
+	if (!File::ReadTextFileToString(file, &data)) {
+		status_ = Local("无法读取金手指文件", "Could not read cheat file");
 		return;
+	}
 	size_t offset = 0;
 	for (int index = 1; index < line && offset != std::string::npos; ++index) {
 		const size_t next = data.find('\n', offset);
 		offset = next == std::string::npos ? next : next + 1;
 	}
-	if (offset == std::string::npos) return;
+	if (offset == std::string::npos) {
+		status_ = Local("金手指文件已变更，请重新打开", "Cheat file changed. Reopen the menu.");
+		return;
+	}
 	if (data.compare(offset, 3, "\xEF\xBB\xBF") == 0) offset += 3;
 	offset = data.find_first_not_of(" \t", offset);
 	if (offset == std::string::npos || data.size() - offset < 3 || data.compare(offset, 2, "_C") != 0 ||
-		data[offset + 2] < '0' || data[offset + 2] > '9') return;
+		data[offset + 2] < '0' || data[offset + 2] > '9') {
+		status_ = Local("金手指格式无效", "Invalid cheat entry");
+		return;
+	}
 	data[offset + 2] = enabled ? '0' : '1';
 	const Path pending = file.WithExtraExtension(".woplay-tmp");
 	if (File::WriteStringToFile(true, data, pending) && File::Rename(pending, file)) {

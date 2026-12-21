@@ -245,7 +245,15 @@ by_title["控制"][:0] = [
 bindings = [["circle","圆圈 ○","A"],["cross","叉号 ×","B"],["triangle","三角 △","X"],["square","方块 □","Y"],["l","L","L"],["r","R","R"],["start","START","Plus"],["select","SELECT","Minus"],["up","方向键上","Up"],["down","方向键下","Down"],["left","方向键左","Left"],["right","方向键右","Right"],["analogUp","摇杆上","LStickUp"],["analogDown","摇杆下","LStickDown"],["analogLeft","摇杆左","LStickLeft"],["analogRight","摇杆右","LStickRight"],["fast","快进","StickR"],
             ["rewind","倒带","None"], ["quickSave","快速存档","None"], ["quickLoad","快速读档","None"]]
 tabs.append(dict(name="按键映射", sections=[dict(title="PSP", options=[
-    dict(key="psp.key."+key, label=label, type="binding", default=button) for key,label,button in bindings])]))
+    dict(key="psp.key."+key, label=label, type="binding", default=button) for key,label,button in bindings] + [
+    dict(key="menu_hotkey", label="暂停菜单", type="binding", default="ZL+ZR",
+         description="未绑定时使用 ZL + ZR。")])]))
+servers = json.loads((root / "assets/adhoc-servers.json").read_text(encoding="utf8"))["servers"]
+for tab in tabs:
+    for section in tab["sections"]:
+        for option in section["options"]:
+            if option["key"] == "Network/proAdhocServer":
+                option["suggestions"] = list(dict.fromkeys(s["host"] for s in servers if s.get("host")))
 for name, opts in [
     ("遮罩", [
         dict(key="overlayLayer", label="遮罩层级", type="enum", default="above", overlay_control=True,

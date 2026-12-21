@@ -287,13 +287,15 @@ private:
 
 	bool Save(std::optional<bool> master, const std::set<std::string> &selected) const {
 		if (!Active()) return false;
+		std::error_code ec;
+		fs::create_directories(state_.parent_path(), ec);
+		if (ec) return false;
 		auto temp = state_;
 		temp += ".tmp";
 		std::ofstream out(temp, std::ios::binary | std::ios::trunc);
 		if (master) out << "master=" << (*master ? '1' : '0') << '\n';
 		for (const auto &key : selected) out << key << '\n';
 		out.close();
-		std::error_code ec;
 		if (out) {
 			// Some Switch filesystems refuse to rename over an existing file.
 			auto previous = state_;

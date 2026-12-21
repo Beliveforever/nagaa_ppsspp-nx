@@ -18,6 +18,7 @@
 #include "Core/KeyMap.h"
 #include "gbastation/switch/PauseBridge.h"
 #include "native_game.h"
+#include "woplay-sdk/modules/common/include/woplay/common/input_binding.hpp"
 
 namespace WoPSP {
 static SpeedKey speedKey;
@@ -39,6 +40,29 @@ void StopSpeed() {
 	SpeedButton(false, false);
 }
 
+const char *MenuShortcut() {
+	const char *binding = wo_option("menu_hotkey", "ZL+ZR");
+	return *binding && std::string_view(binding) != "None" ? binding : "ZL+ZR";
+}
+
+static bool MenuHeld(uint64_t buttons) {
+	static constexpr struct { std::string_view name; uint64_t mask; } keys[] = {
+		{"A", HidNpadButton_A}, {"B", HidNpadButton_B}, {"X", HidNpadButton_X},
+		{"Y", HidNpadButton_Y}, {"L", HidNpadButton_L}, {"R", HidNpadButton_R},
+		{"ZL", HidNpadButton_ZL}, {"ZR", HidNpadButton_ZR}, {"Plus", HidNpadButton_Plus},
+		{"Minus", HidNpadButton_Minus}, {"Up", HidNpadButton_Up}, {"Down", HidNpadButton_Down},
+		{"Left", HidNpadButton_Left}, {"Right", HidNpadButton_Right}, {"StickL", HidNpadButton_StickL},
+		{"StickR", HidNpadButton_StickR}, {"LStickUp", HidNpadButton_StickLUp}, {"LStickDown", HidNpadButton_StickLDown},
+		{"LStickLeft", HidNpadButton_StickLLeft}, {"LStickRight", HidNpadButton_StickLRight}, {"RStickUp", HidNpadButton_StickRUp},
+		{"RStickDown", HidNpadButton_StickRDown}, {"RStickLeft", HidNpadButton_StickRLeft}, {"RStickRight", HidNpadButton_StickRRight},
+	};
+	return !gbastation::input_binding::heldChord(MenuShortcut(), [buttons](std::string_view part) {
+		for (const auto &key : keys)
+			if (part == key.name) return (buttons & key.mask) != 0;
+		return false;
+	}).empty();
+}
+
 bool MenuPressed() {
 	static PadState pad{};
 	static bool ready = false, held = false;
@@ -47,12 +71,11 @@ bool MenuPressed() {
 		ready = true;
 	}
 	padUpdate(&pad);
-	constexpr uint64_t both = HidNpadButton_ZL | HidNpadButton_ZR;
 	const auto buttons = padGetButtons(&pad);
-	const bool down = (buttons & both) == both;
+	const bool down = MenuHeld(buttons);
 	static UndoTap tap;
 	const double now = time_now_d();
-	if (tap.Poll(now, SaveState::RecentLoadDeadline(now), buttons & HidNpadButton_ZL, buttons & HidNpadButton_ZR))
+	if (tap.Poll(now, SaveState::RecentLoadDeadline(now), buttons & HidNpadButton_ZL, down || (buttons & HidNpadButton_ZR)))
 		SaveState::UndoRecentLoad();
 	const bool pressed = down && !held;
 	held = down;

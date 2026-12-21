@@ -15,6 +15,7 @@ void ReloadEffects();
 int DialogButton(float x, float y);
 bool DismissNotice(float x, float y);
 int Poll(int *index, bool *changed);
+const char *MenuShortcut();
 bool MenuPressed();
 void SpeedButton(bool down, bool allowed);
 void StopSpeed();

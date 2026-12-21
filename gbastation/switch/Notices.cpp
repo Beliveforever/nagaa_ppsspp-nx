@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "Notices.h"
+#include "PauseBridge.h"
 #include "native_game.h"
 #include "woplay/rendering/render_backend.hpp"
 #include "woplay/ui_components/design_system.hpp"
@@ -118,7 +119,7 @@ void Draw(WoNotice &item, float &y, float s, double now) {
 	if (shortcut) {
 		ui::centeredText(draw, fonts.text, 18*s, {r.min,{r.min.x+122*s,r.max.y}}, ink, item.text);
 		ui::binding_icons::draw(draw, {{r.min.x+112*s,r.min.y},{r.max.x-20*s,r.max.y-16*s}},
-			fonts, s, "ZL+ZR", ink, false, [](const char *,const char *fallback){return std::string(fallback);}, false);
+			fonts, s, WoPSP::MenuShortcut(), ink, false, [](const char *,const char *fallback){return std::string(fallback);}, false);
 		return;
 	}
 	const auto accent = item.kind == NoticeKind::Error ? palette.danger :
