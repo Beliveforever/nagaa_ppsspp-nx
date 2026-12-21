@@ -74,7 +74,7 @@ done
 [[ "${WOPLAY_SWITCH_MODULE:-OFF}" == ON || -n "$UAM_HOST_PYTHON" ]] || { echo "Deko3D requires host Python with Mako. Install python-mako or set UAM_PYTHON." >&2; exit 1; }
 
 JOBS="${JOBS:-16}"
-SWITCH_RELEASE_VERSION="${PPSSPP_SWITCH_RELEASE_VERSION:-1.3.1}"
+SWITCH_RELEASE_VERSION="${PPSSPP_SWITCH_RELEASE_VERSION:-1.3.2}"
 if [[ "${WOPLAY_SWITCH_MODULE:-OFF}" == ON ]]; then
 	SWITCH_RELEASE_VERSION="$(sed -n 's/^[[:space:]]*"version": *"\([^"]*\)".*/\1/p' "$ROOT_DIR/gbastation/module.json")"
 fi

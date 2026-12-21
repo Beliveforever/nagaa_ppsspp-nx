@@ -427,7 +427,7 @@ endif()
 # naett wraps a native HTTPS implementation per platform: WinHTTP on Windows, the Java
 # APIs on Android, NSURLSession on macOS, and libcurl elsewhere.
 if(USE_LIBNX)
-	set(PPSSPP_SWITCH_RELEASE_VERSION "1.3.1" CACHE STRING "PPSSPP Switch release version")
+	set(PPSSPP_SWITCH_RELEASE_VERSION "1.3.2" CACHE STRING "PPSSPP Switch release version")
 	if(WOPLAY_SWITCH_MODULE)
 		set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/gbastation/module.json")
 		file(READ "${CMAKE_SOURCE_DIR}/gbastation/module.json" woplay_descriptor)
