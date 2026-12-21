@@ -46,12 +46,14 @@ def package(runtime, build, output):
     module["storagePathsVersion"] = 1
     module["playSessionVersion"] = 1
     settings = read(runtime / "settings.json")
-    settings["tabs"] = [tab for tab in settings["tabs"] if not tab.get("multiplayer")]
+    # An installed runtime can already contain the tabs generated below.
+    settings["tabs"] = [tab for tab in settings["tabs"]
+                        if not tab.get("multiplayer") and tab["name"] != "速度"]
     settings["tabs"].append(network_tab())
-    add_game_font(settings, "ppsspp_language")
     for tab in settings["tabs"]:
         for section in tab["sections"]:
             options = section["options"]
+            options[:] = [o for o in options if o["key"] != "ppsspp_game_font"]
             for option in options:
                 if option["key"] == "remember_cheat_switches":
                     option["default"] = "enabled"
@@ -68,6 +70,7 @@ def package(runtime, build, output):
                 ]
             if "fast_forward_hotkey" in keys and "rewind_hotkey" not in keys:
                 options.append(dict(key="rewind_hotkey", label="倒带", type="binding", default="None"))
+    add_game_font(settings, "ppsspp_language")
     settings["tabs"].insert(1, dict(name="速度", sections=[dict(title="倍速", options=fast_forward_options())]))
     files = {p.relative_to(runtime).as_posix(): p for p in runtime.rglob("*")
              if p.is_file() and not any(part.startswith(".") for part in p.relative_to(runtime).parts)
